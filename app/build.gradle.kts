@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.hilt)
@@ -5,6 +7,26 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.google.services)
+}
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) file.inputStream().use(::load)
+}
+
+fun cfg(n: String): String? = (project.findProperty(n) as String?) ?: localProps.getProperty(n)
+
+val debugUrl = cfg("BACKEND_BASE_URL_DEBUG") ?: "http://192.168.100.47:8080/api/v1/"
+val releaseUrl = cfg("BACKEND_BASE_URL_RELEASE") ?: "https://api.example.invalid/api/v1/"
+require(releaseUrl.startsWith("https://")) {
+    "BACKEND_BASE_URL_RELEASE must start with https://"
+}
+
+val keystorePropsFile = rootProject.file("keystore.properties")
+val keystoreProps = if (keystorePropsFile.isFile) {
+    Properties().apply { keystorePropsFile.inputStream().use(::load) }
+} else {
+    null
 }
 
 android {
@@ -19,13 +41,33 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
-        buildConfigField("String", "BACKEND_BASE_URL", "\"http://192.168.100.47:8080/api/v1/\"")
+    }
+
+    signingConfigs {
+        if (keystoreProps != null) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
+        getByName("debug") {
+            buildConfigField("String", "BACKEND_BASE_URL", "\"$debugUrl\"")
+        }
         release {
-            optimization {
-                enable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            buildConfigField("String", "BACKEND_BASE_URL", "\"$releaseUrl\"")
+            if (keystoreProps != null) {
+                signingConfig = signingConfigs.getByName("release")
             }
         }
     }

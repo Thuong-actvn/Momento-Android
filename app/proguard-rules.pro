@@ -1,0 +1,6 @@
+-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
+-keep class com.example.momento.**.dto.** { *; }
+-keep class com.example.momento.core.network.ApiResponse { *; }
+-keep class com.example.momento.core.network.ApiError { *; }
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }
