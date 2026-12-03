@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.momento.core.network.ApiException
 import com.example.momento.feature.auth.data.firebase.GoogleSignIn
 import com.example.momento.feature.auth.data.firebase.PhoneSignIn
 import com.example.momento.core.user.domain.model.CurrentUser
@@ -47,7 +48,6 @@ class LoginViewModel @Inject constructor(
     private val _state = MutableStateFlow(
         LoginUiState(
             phoneNumber = savedStateHandle["phoneNumber"] ?: "",
-            otp = savedStateHandle["otp"] ?: "",
         )
     )
     val state = _state.asStateFlow()
@@ -79,7 +79,6 @@ class LoginViewModel @Inject constructor(
 
         phoneSignIn.resetVerification()
         savedStateHandle["phoneNumber"] = phoneNumber
-        savedStateHandle["otp"] = ""
         _state.update {
             it.copy(phoneNumber = phoneNumber, otp = "", otpRequested = false, codeSent = false,
                 message = "", isError = false)
@@ -89,7 +88,6 @@ class LoginViewModel @Inject constructor(
     fun onOtpChange(input: String) {
         if (!_state.value.canEditOtp) return
         val otp = input.filter { it in '0'..'9' }.take(6)
-        savedStateHandle["otp"] = otp
         _state.update { it.copy(otp = otp) }
     }
 
@@ -110,7 +108,6 @@ class LoginViewModel @Inject constructor(
     fun sendCode(activity: Activity) {
         val currentState = _state.value
         if (!currentState.canSendCode) return
-        savedStateHandle["otp"] = ""
         _state.update {
             it.copy(isBusy = true, isGoogleSignInInProgress = false, otp = "", otpRequested = true, codeSent = false,
                 message = "Đang yêu cầu mã OTP từ Firebase. Bạn có thể nhập mã khi nhận được.", isError = false)
@@ -162,7 +159,6 @@ class LoginViewModel @Inject constructor(
         }
         viewModelScope.launch {
             val result = repository.signOut()
-            savedStateHandle["otp"] = ""
             _state.update {
                 it.copy(
                     isBusy = false,
@@ -171,7 +167,7 @@ class LoginViewModel @Inject constructor(
                     otp = "",
                     user = null,
                     message = if (result.isSuccess) "Đã đăng xuất."
-                        else "Đã đăng xuất trên thiết bị; backend báo: ${result.exceptionOrNull()?.message}",
+                        else "Đã đăng xuất trên thiết bị nhưng không thể đồng bộ máy chủ.",
                     isError = result.isFailure,
                 )
             }
@@ -191,9 +187,19 @@ class LoginViewModel @Inject constructor(
     }
 
     private fun showError(error: Throwable) {
+        val friendly = when {
+            error is IllegalArgumentException && !error.message.isNullOrBlank() -> error.message!!
+            error is ApiException && error.statusCode == 401 ->
+                "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
+            error is ApiException && error.statusCode == 429 ->
+                "Bạn thao tác quá nhanh. Vui lòng thử lại sau."
+            error is ApiException ->
+                "Không thể xử lý yêu cầu đăng nhập. Vui lòng thử lại."
+            else -> "Đăng nhập thất bại. Vui lòng kiểm tra kết nối mạng và thử lại."
+        }
         _state.update {
             it.copy(isBusy = false, isGoogleSignInInProgress = false,
-                message = error.message ?: "Đăng nhập thất bại.", isError = true)
+                message = friendly, isError = true)
         }
     }
 }
