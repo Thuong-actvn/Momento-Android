@@ -14,6 +14,7 @@ import com.google.firebase.auth.PhoneAuthProvider
 import dagger.Lazy
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
 /** Keep one instance in the Android auth host while sending and verifying OTP. */
@@ -82,6 +83,13 @@ class PhoneSignIn @Inject constructor(
     /** Also used when Firebase verifies the phone automatically. */
     suspend fun signInWithCredential(credential: PhoneAuthCredential): Result<CurrentUser> = suspendRunCatching {
         firebase.get().signInWithCredential(credential).await()
-        repository.syncUser(AuthProvider.PHONE).getOrThrow()
+        try {
+            repository.syncUser(AuthProvider.PHONE).getOrThrow()
+        } catch (error: Throwable) {
+            if (error !is CancellationException) {
+                firebase.get().signOut()
+            }
+            throw error
+        }
     }
 }

@@ -14,7 +14,10 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import dagger.Lazy
+import java.security.MessageDigest
+import java.security.SecureRandom
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
 class GoogleSignIn @Inject constructor(
@@ -23,7 +26,9 @@ class GoogleSignIn @Inject constructor(
 ) {
     suspend fun signIn(activity: Activity): Result<CurrentUser> = suspendRunCatching {
         val clientId = activity.getString(R.string.default_web_client_id)
-        val option = GetSignInWithGoogleOption.Builder(clientId).build()
+        val option = GetSignInWithGoogleOption.Builder(clientId)
+            .setNonce(generateHashedNonce())
+            .build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
         val credential = CredentialManager.create(activity).getCredential(activity, request).credential
         check(credential is CustomCredential &&
@@ -32,6 +37,20 @@ class GoogleSignIn @Inject constructor(
         }
         val googleToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
         firebase.get().signInWithCredential(GoogleAuthProvider.getCredential(googleToken, null)).await()
-        repository.syncUser(AuthProvider.GOOGLE).getOrThrow()
+        try {
+            repository.syncUser(AuthProvider.GOOGLE).getOrThrow()
+        } catch (error: Throwable) {
+            if (error !is CancellationException) {
+                firebase.get().signOut()
+            }
+            throw error
+        }
+    }
+
+    private fun generateHashedNonce(): String {
+        val rawBytes = ByteArray(32)
+        SecureRandom().nextBytes(rawBytes)
+        val digest = MessageDigest.getInstance("SHA-256").digest(rawBytes)
+        return digest.joinToString("") { "%02x".format(it) }
     }
 }

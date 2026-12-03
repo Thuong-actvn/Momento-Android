@@ -76,4 +76,9 @@ class AvatarImageStore @Inject constructor(@param:ApplicationContext private val
         val file = File(camera, name)
         if (file.parentFile?.canonicalFile == camera.canonicalFile) file.delete()
     }
+
+    fun clearAll() {
+        drafts.listFiles()?.forEach { it.delete() }
+        camera.listFiles()?.forEach { it.delete() }
+    }
 }
