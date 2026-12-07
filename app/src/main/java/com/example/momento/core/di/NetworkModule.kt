@@ -36,12 +36,19 @@ object NetworkModule {
     @Provides
     @Singleton
     fun tokenRefreshAuthenticator(auth: Lazy<FirebaseAuth>): TokenRefreshAuthenticator =
-        TokenRefreshAuthenticator {
-            val user = checkNotNull(auth.get().currentUser) { "Sign in first" }
-            checkNotNull(Tasks.await(user.getIdToken(true), 30, TimeUnit.SECONDS).token) {
-                "Firebase ID token is missing"
-            }
-        }
+        TokenRefreshAuthenticator(
+            getCurrentIdToken = {
+                auth.get().currentUser?.let { user ->
+                    Tasks.await(user.getIdToken(false), 30, TimeUnit.SECONDS).token
+                }
+            },
+            forceRefreshIdToken = {
+                val user = checkNotNull(auth.get().currentUser) { "Sign in first" }
+                checkNotNull(Tasks.await(user.getIdToken(true), 30, TimeUnit.SECONDS).token) {
+                    "Firebase ID token is missing"
+                }
+            },
+        )
 
     @Provides
     @Singleton

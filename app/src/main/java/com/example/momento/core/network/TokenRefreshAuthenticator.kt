@@ -7,6 +7,7 @@ import okhttp3.Route
 import retrofit2.Invocation
 
 class TokenRefreshAuthenticator(
+    private val getCurrentIdToken: () -> String?,
     private val forceRefreshIdToken: () -> String,
 ) : Authenticator {
     override fun authenticate(route: Route?, response: Response): Request? {
@@ -18,13 +19,24 @@ class TokenRefreshAuthenticator(
             return null
         }
 
-        val freshToken = runCatching { forceRefreshIdToken() }.getOrNull()
-        if (freshToken.isNullOrBlank()) {
+        val failedToken = response.request.header("Authorization")
+            ?.removePrefix("Bearer ")
+            ?.trim()
+
+        val tokenToUse = synchronized(this) {
+            val currentToken = runCatching { getCurrentIdToken() }.getOrNull()
+            if (!currentToken.isNullOrBlank() && currentToken != failedToken) {
+                currentToken
+            } else {
+                runCatching { forceRefreshIdToken() }.getOrNull()
+            }
+        }
+        if (tokenToUse.isNullOrBlank()) {
             return null
         }
 
         return response.request.newBuilder()
-            .header("Authorization", "Bearer $freshToken")
+            .header("Authorization", "Bearer $tokenToUse")
             .build()
     }
 

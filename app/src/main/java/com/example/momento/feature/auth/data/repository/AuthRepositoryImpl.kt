@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import retrofit2.HttpException
 
 /** Firebase persists the session. The backend user is kept in memory. */
 @Singleton
@@ -52,8 +53,17 @@ class AuthRepositoryImpl @Inject constructor(
         if (firebase.get().currentUser == null) {
             null
         } else {
-            api.me().requireData()
-                .toDomain().also { userStore.update(session, it) }
+            try {
+                api.me().requireData()
+                    .toDomain().also { userStore.update(session, it) }
+            } catch (error: HttpException) {
+                if (error.code() == 401 || error.code() == 404) {
+                    clearLocalSession()
+                    null
+                } else {
+                    throw error
+                }
+            }
         }
     }
 
@@ -82,19 +92,24 @@ class AuthRepositoryImpl @Inject constructor(
         try {
             if (firebase.get().currentUser != null) api.logout()
         } finally {
-            firebase.get().signOut()
-            withContext(NonCancellable + Dispatchers.IO) {
-                runCatching {
-                    val loader = SingletonImageLoader.get(context)
-                    loader.memoryCache?.clear()
-                    loader.diskCache?.clear()
-                }
-                runCatching { avatarImageStore.clearAll() }
+            clearLocalSession()
+        }
+    }
+
+    private suspend fun clearLocalSession() {
+        userStore.clear()
+        firebase.get().signOut()
+        withContext(NonCancellable + Dispatchers.IO) {
+            runCatching {
+                val loader = SingletonImageLoader.get(context)
+                loader.memoryCache?.clear()
+                loader.diskCache?.clear()
             }
-            withContext(NonCancellable) {
-                runCatching {
-                    CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
-                }
+            runCatching { avatarImageStore.clearAll() }
+        }
+        withContext(NonCancellable) {
+            runCatching {
+                CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
             }
         }
     }
