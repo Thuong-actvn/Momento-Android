@@ -81,4 +81,10 @@ class AvatarImageStore @Inject constructor(@param:ApplicationContext private val
         drafts.listFiles()?.forEach { it.delete() }
         camera.listFiles()?.forEach { it.delete() }
     }
+
+    fun cleanExpiredCache(maxAgeMillis: Long = 24L * 60 * 60 * 1000) {
+        val cutoff = System.currentTimeMillis() - maxAgeMillis
+        drafts.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
+        camera.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
+    }
 }
