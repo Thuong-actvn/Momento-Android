@@ -9,12 +9,16 @@ import com.example.momento.feature.auth.data.firebase.GoogleSignIn
 import com.example.momento.feature.auth.data.firebase.PhoneSignIn
 import com.example.momento.core.user.domain.model.CurrentUser
 import com.example.momento.feature.auth.domain.repository.AuthRepository
+import com.google.firebase.FirebaseTooManyRequestsException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 
 data class LoginUiState(
     val isBusy: Boolean = true,
@@ -26,12 +30,13 @@ data class LoginUiState(
     val phoneNumber: String = "",
     val otp: String = "",
     val isGoogleSignInInProgress: Boolean = false,
+    val otpCooldownSeconds: Int = 0,
 ) {
     val canSignIn: Boolean get() = !isBusy && user == null
     val isOtpStep: Boolean get() = otpRequested && user == null
     val canEditPhoneNumber: Boolean get() = canSignIn
     val canEditOtp: Boolean get() = isOtpStep && !isBusy
-    val canSendCode: Boolean get() = canSignIn && phoneNumber.isNotBlank()
+    val canSendCode: Boolean get() = canSignIn && phoneNumber.isNotBlank() && otpCooldownSeconds == 0
     val canVerifyCode: Boolean get() = canSignIn && isOtpStep && codeSent && otp.length == 6
     val primaryActionEnabled: Boolean get() = if (isOtpStep) canVerifyCode else canSendCode
     val isPrimaryActionLoading: Boolean get() = isBusy && !isGoogleSignInInProgress
@@ -52,6 +57,7 @@ class LoginViewModel @Inject constructor(
     )
     val state = _state.asStateFlow()
     private var autoVerifying = false
+    private var otpCooldownJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -120,6 +126,7 @@ class LoginViewModel @Inject constructor(
                     _state.update {
                         it.copy(isBusy = false, codeSent = true, message = "Đã gửi mã. Nhập OTP để xác nhận.")
                     }
+                    startOtpCooldown()
                 }
             },
             onAutoVerified = { credential ->
@@ -159,12 +166,14 @@ class LoginViewModel @Inject constructor(
         }
         viewModelScope.launch {
             val result = repository.signOut()
+            clearOtpCooldown()
             _state.update {
                 it.copy(
                     isBusy = false,
                     otpRequested = false,
                     codeSent = false,
                     otp = "",
+                    otpCooldownSeconds = 0,
                     user = null,
                     message = if (result.isSuccess) "Đã đăng xuất."
                         else "Đã đăng xuất trên thiết bị nhưng không thể đồng bộ máy chủ.",
@@ -174,11 +183,28 @@ class LoginViewModel @Inject constructor(
         }
     }
 
+    private fun startOtpCooldown(seconds: Int = OTP_RESEND_COOLDOWN_SECONDS) {
+        otpCooldownJob?.cancel()
+        otpCooldownJob = viewModelScope.launch {
+            for (remaining in seconds downTo 1) {
+                _state.update { it.copy(otpCooldownSeconds = remaining) }
+                delay(1_000L)
+            }
+            _state.update { it.copy(otpCooldownSeconds = 0) }
+        }
+    }
+
+    private fun clearOtpCooldown() {
+        otpCooldownJob?.cancel()
+        otpCooldownJob = null
+    }
+
     private fun showSignInResult(result: Result<CurrentUser>) {
         result.fold(
             onSuccess = { user ->
+                clearOtpCooldown()
                 _state.update {
-                    it.copy(isBusy = false, isGoogleSignInInProgress = false, user = user,
+                    it.copy(isBusy = false, isGoogleSignInInProgress = false, otpCooldownSeconds = 0, user = user,
                         message = "Firebase và backend đã đăng nhập thành công.", isError = false)
                 }
             },
@@ -187,13 +213,16 @@ class LoginViewModel @Inject constructor(
     }
 
     private fun showError(error: Throwable) {
+        val statusCode = (error as? ApiException)?.statusCode ?: (error as? HttpException)?.code()
         val friendly = when {
             error is IllegalArgumentException && !error.message.isNullOrBlank() -> error.message!!
-            error is ApiException && error.statusCode == 401 ->
+            error is FirebaseTooManyRequestsException ->
+                "Bạn đã yêu cầu quá nhiều mã OTP. Vui lòng thử lại sau ít phút."
+            statusCode == 401 ->
                 "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
-            error is ApiException && error.statusCode == 429 ->
+            statusCode == 429 ->
                 "Bạn thao tác quá nhanh. Vui lòng thử lại sau."
-            error is ApiException ->
+            error is ApiException || error is HttpException ->
                 "Không thể xử lý yêu cầu đăng nhập. Vui lòng thử lại."
             else -> "Đăng nhập thất bại. Vui lòng kiểm tra kết nối mạng và thử lại."
         }
@@ -201,5 +230,9 @@ class LoginViewModel @Inject constructor(
             it.copy(isBusy = false, isGoogleSignInInProgress = false,
                 message = friendly, isError = true)
         }
+    }
+
+    companion object {
+        private const val OTP_RESEND_COOLDOWN_SECONDS = 60
     }
 }

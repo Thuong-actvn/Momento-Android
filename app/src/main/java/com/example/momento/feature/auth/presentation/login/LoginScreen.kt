@@ -156,6 +156,7 @@ private fun LoginContent(
             OtpStatusRow(
                 errorMessage = state.errorMessage,
                 canResendCode = state.canSendCode && canUseActivity,
+                otpCooldownSeconds = state.otpCooldownSeconds,
                 onResendCode = onResendCode,
             )
         } else if (state.errorMessage.isNotBlank()) {
@@ -377,8 +378,11 @@ private fun OtpStatusRow(
     errorMessage: String,
     canResendCode: Boolean,
     onResendCode: () -> Unit,
+    otpCooldownSeconds: Int = 0,
 ) {
     val colors = MaterialTheme.colorScheme
+    val resendLabel = stringResource(R.string.login_resend_otp)
+    val resendText = if (otpCooldownSeconds > 0) "$resendLabel (${otpCooldownSeconds}s)" else resendLabel
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -394,7 +398,7 @@ private fun OtpStatusRow(
         )
 
         Text(
-            text = stringResource(R.string.login_resend_otp),
+            text = resendText,
             modifier = Modifier
                 .clickable(enabled = canResendCode, role = Role.Button, onClick = onResendCode)
                 .padding(vertical = 4.dp),
