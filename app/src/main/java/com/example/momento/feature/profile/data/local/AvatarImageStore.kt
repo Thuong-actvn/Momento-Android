@@ -54,7 +54,8 @@ class AvatarImageStore @Inject constructor(@param:ApplicationContext private val
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)
             val mimeType = bounds.outMimeType
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
+            if (bounds.outWidth !in 1..MAX_IMAGE_DIMENSION ||
+                bounds.outHeight !in 1..MAX_IMAGE_DIMENSION ||
                 mimeType !in setOf("image/jpeg", "image/png", "image/webp")
             ) throw InvalidAvatarException()
             PreparedAvatar(file, mimeType)
@@ -86,5 +87,9 @@ class AvatarImageStore @Inject constructor(@param:ApplicationContext private val
         val cutoff = System.currentTimeMillis() - maxAgeMillis
         drafts.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
         camera.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
+    }
+
+    companion object {
+        private const val MAX_IMAGE_DIMENSION = 8192
     }
 }

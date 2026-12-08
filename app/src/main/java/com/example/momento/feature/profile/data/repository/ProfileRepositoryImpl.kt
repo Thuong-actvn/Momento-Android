@@ -44,13 +44,14 @@ class ProfileRepositoryImpl @Inject constructor(
         if (name != null) {
             require(name.isNotEmpty()) { "Display name is required" }
             require(name.length <= 50) { "Display name must not exceed 50 characters" }
+            require(name.none { it.isISOControl() }) { "Display name contains invalid characters" }
         }
         require(birthday == null || birthday.isBefore(LocalDate.now())) {
             "Birthday must be before today"
         }
         val avatar = avatarUrl?.trim()
-        require(avatar == null || avatar.toHttpUrlOrNull()?.isHttps == true) {
-            "Avatar must be an HTTPS URL"
+        require(avatar == null || isTrustedAvatarUrl(avatar)) {
+            "Avatar must be an HTTPS URL from a trusted image host"
         }
         val session = userStore.requireSession()
         requests.withLock {
@@ -82,7 +83,7 @@ class ProfileRepositoryImpl @Inject constructor(
         )
         val url = api.uploadAvatar(part).requireData().avatarUrl
         userStore.checkSession(session)
-        check(url.toHttpUrlOrNull()?.isHttps == true) { "Upload returned an invalid avatar URL" }
+        check(isTrustedAvatarUrl(url)) { "Upload returned an invalid avatar URL" }
         url
     }
 
@@ -108,4 +109,13 @@ class ProfileRepositoryImpl @Inject constructor(
         suspendRunCatching(block).recoverCatching {
             throw if (it is HttpException) it.toApiException() else it
         }
+
+    private fun isTrustedAvatarUrl(url: String): Boolean {
+        val parsed = url.trim().toHttpUrlOrNull() ?: return false
+        if (!parsed.isHttps) return false
+        val host = parsed.host.lowercase()
+        return host == "res.cloudinary.com" ||
+            host == "googleusercontent.com" ||
+            host.endsWith(".googleusercontent.com")
+    }
 }
