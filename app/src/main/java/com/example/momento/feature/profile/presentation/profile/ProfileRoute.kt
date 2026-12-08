@@ -12,6 +12,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun ProfileRoute(
     onBack: () -> Unit,
     onEditProfile: () -> Unit,
+    onConnectionsClick: () -> Unit,
+    onWidgetsClick: () -> Unit,
     onSignedOut: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ProfileViewModel = hiltViewModel(),
@@ -31,6 +33,8 @@ fun ProfileRoute(
         state = state,
         onBack = onBack,
         onEditProfile = onEditProfile,
+        onConnectionsClick = onConnectionsClick,
+        onWidgetsClick = onWidgetsClick,
         onSignOut = viewModel::signOut,
         onRetry = viewModel::refreshProfile,
         modifier = modifier,

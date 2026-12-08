@@ -30,11 +30,13 @@ fun MomentoTextField(
     prefix: (@Composable () -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
 ) {
     val colors = MaterialTheme.colorScheme
     val inputStyle = MaterialTheme.typography.bodyMedium
     val shape = MaterialTheme.shapes.large
-    val containerColor = colors.surfaceContainerLowest
     val placeholderColor = colors.onSurfaceVariant.copy(alpha = 0.65f)
     val prefixContent: (@Composable () -> Unit)? = if (prefix == null) null else {
         {
@@ -59,6 +61,8 @@ fun MomentoTextField(
             textStyle = inputStyle,
             placeholder = { Text(text = placeholder, style = inputStyle) },
             prefix = prefixContent,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
             shape = shape,
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = containerColor,

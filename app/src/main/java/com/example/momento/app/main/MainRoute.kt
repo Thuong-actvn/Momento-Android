@@ -11,6 +11,9 @@ fun MainRoute(
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
     onAvatarClick: (() -> Unit)? = null,
+    onMessagesClick: (() -> Unit)? = null,
+    onOpenConversation: ((String) -> Unit)? = null,
+    onNotificationsClick: () -> Unit = {},
     viewModel: MainViewModel = hiltViewModel(),
 ) {
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
@@ -20,5 +23,8 @@ fun MainRoute(
         modifier = modifier,
         avatarUrl = currentUser?.avatarUrl,
         onAvatarClick = onAvatarClick,
+        onMessagesClick = onMessagesClick,
+        onOpenConversation = onOpenConversation,
+        onNotificationsClick = onNotificationsClick,
     )
 }

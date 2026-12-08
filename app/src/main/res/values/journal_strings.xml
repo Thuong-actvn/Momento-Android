@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="journal_all">Tất cả</string>
+    <string name="journal_my_photos">Ảnh của tôi</string>
+    <string name="journal_you">Bạn</string>
+    <string name="journal_unknown_owner">Bạn bè</string>
+    <string name="journal_own_badge">Của bạn</string>
+    <string name="journal_image_description">Khoảnh khắc của %1$s</string>
+    <string name="journal_image_error">Không thể tải ảnh</string>
+    <string name="journal_loading">Đang tải kỷ niệm…</string>
+    <string name="journal_error">Không thể tải kỷ niệm. Vui lòng thử lại.</string>
+    <string name="journal_retry">Thử lại</string>
+    <string name="journal_empty_title">Chưa có kỷ niệm</string>
+    <string name="journal_empty_message">Khoảnh khắc của bạn và bạn bè sẽ xuất hiện ở đây.</string>
+    <string name="journal_my_empty_message">Khoảnh khắc bạn đã đăng hoặc lưu riêng sẽ xuất hiện ở đây.</string>
+    <string name="journal_friend_empty_message">Chưa có khoảnh khắc nào từ người bạn này.</string>
+    <string name="journal_today">Hôm nay, %1$s</string>
+    <string name="journal_yesterday">Hôm qua, %1$s</string>
+    <string name="journal_earlier_this_week">Đầu tuần này</string>
+    <string name="journal_unknown_date">Chưa rõ thời gian</string>
+    <string name="journal_network_error">Không có kết nối. Vui lòng thử lại.</string>
+    <string name="journal_server_error">Máy chủ đang gặp sự cố. Vui lòng thử lại.</string>
+    <string name="journal_session_error">Phiên đăng nhập đã thay đổi. Vui lòng đăng nhập lại.</string>
+    <string name="journal_friends_error">Chưa tải được tên và ảnh đại diện của bạn bè.</string>
+    <string name="journal_pagination_error">Chưa tải được trang kế tiếp. Vui lòng thử lại.</string>
+    <string name="journal_detail_title">Kỷ niệm</string>
+    <string name="journal_close_detail">Trở về Nhật ký</string>
+    <string name="journal_audience_all">Chia sẻ với tất cả bạn bè</string>
+    <string name="journal_audience_custom">Chia sẻ tùy chọn</string>
+    <string name="journal_reactions_title">Reaction</string>
+    <string name="journal_view_new_reactions">Làm mới</string>
+    <string name="journal_reactions_explanation">Reaction mới sẽ được đánh dấu đã xem khi mở.</string>
+    <string name="journal_reactions_loading">Đang tải reaction…</string>
+    <string name="journal_reactions_empty">Chưa có reaction.</string>
+    <string name="journal_reactions_error">Không thể tải reaction. Vui lòng thử lại.</string>
+    <string name="journal_delete">Xóa kỷ niệm</string>
+    <string name="journal_delete_title">Xóa kỷ niệm này?</string>
+    <string name="journal_delete_confirmation">Bạn có chắc muốn xóa kỷ niệm này?</string>
+    <string name="journal_deleting">Đang xóa…</string>
+    <string name="journal_cancel">Hủy</string>
+    <string name="journal_delete_error">Không thể xóa kỷ niệm. Vui lòng thử lại.</string>
+    <string name="journal_owner_required">Chỉ chủ ảnh mới có thể thực hiện thao tác này.</string>
+    <string name="journal_photo_unavailable">Kỷ niệm này không còn khả dụng.</string>
+    <string name="moment_photo_needs_network">Cần kết nối mạng để xem ảnh này.</string>
+    <plurals name="journal_moment_count">
+        <item quantity="other">%1$d kỷ niệm</item>
+    </plurals>
+</resources>
