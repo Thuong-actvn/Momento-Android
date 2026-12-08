@@ -59,6 +59,7 @@ android {
             buildConfigField("String", "BACKEND_BASE_URL", "\"$debugUrl\"")
         }
         release {
+            isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -111,4 +112,5 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     ksp(libs.hilt.compiler)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    testImplementation(libs.junit)
 }
