@@ -23,4 +23,12 @@ interface FriendRepository {
     suspend fun respondRequest(requestId: String, action: FriendRequestAction): Result<Unit>
 
     suspend fun removeFriend(friendUserId: String): Result<Unit>
+
+    /** Users the current user has blocked, most recent first. */
+    suspend fun getBlockedUsers(): Result<List<PublicProfile>>
+
+    /** Blocking also ends the friendship and deletes pending requests on the server. */
+    suspend fun blockUser(userId: String): Result<Unit>
+
+    suspend fun unblockUser(userId: String): Result<Unit>
 }

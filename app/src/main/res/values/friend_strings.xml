@@ -50,4 +50,17 @@
     <string name="friend_pending_load_error">Không thể tải lời mời. Vui lòng thử lại.</string>
     <string name="friend_response_error">Không thể xử lý lời mời. Vui lòng thử lại.</string>
     <string name="friend_limit_error">Không thể kết bạn vì một trong hai tài khoản đã đạt giới hạn bạn bè.</string>
+    <string name="friend_manage_block">Chặn người dùng</string>
+    <string name="friend_manage_block_description">Hủy kết bạn, không nhắn tin và không xem khoảnh khắc của nhau</string>
+    <string name="friend_block_title">Chặn người dùng?</string>
+    <string name="friend_block_message">Bạn và @%1$s sẽ không còn là bạn bè, không thể nhắn tin hay xem khoảnh khắc của nhau. Bạn có thể bỏ chặn trong mục Đã chặn.</string>
+    <string name="friend_block_confirm">Chặn</string>
+    <string name="friend_block_cancel">Hủy</string>
+    <string name="friend_block_error">Không thể chặn người dùng. Vui lòng thử lại.</string>
+    <string name="friend_blocked_title">Đã chặn</string>
+    <string name="friend_blocked_empty">Bạn chưa chặn ai.</string>
+    <string name="friend_blocked_status">Đã chặn</string>
+    <string name="friend_blocked_load_error">Không thể tải danh sách đã chặn.</string>
+    <string name="friend_unblock">Bỏ chặn</string>
+    <string name="friend_unblock_error">Không thể bỏ chặn. Vui lòng thử lại.</string>
 </resources>

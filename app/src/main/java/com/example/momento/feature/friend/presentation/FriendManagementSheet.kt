@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PauseCircleOutline
@@ -49,6 +50,7 @@ internal fun FriendManagementSheet(
     profile: PublicProfile,
     onDismiss: () -> Unit,
     onRemove: () -> Unit,
+    onBlock: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     ModalBottomSheet(
@@ -112,6 +114,12 @@ internal fun FriendManagementSheet(
                 subtitle = stringResource(R.string.friend_manage_remove_description),
                 icon = Icons.Outlined.PersonRemove,
                 onClick = onRemove,
+            )
+            ManagementAction(
+                title = stringResource(R.string.friend_manage_block),
+                subtitle = stringResource(R.string.friend_manage_block_description),
+                icon = Icons.Outlined.Block,
+                onClick = onBlock,
             )
             Button(
                 onClick = onDismiss,

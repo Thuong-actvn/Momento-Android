@@ -84,6 +84,22 @@ class FriendRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun getBlockedUsers(): Result<List<PublicProfile>> = requestResult {
+        api.getBlockedUsers().requireData().map { it.toDomain() }
+    }
+
+    override suspend fun blockUser(userId: String): Result<Unit> = requestResult { session ->
+        api.blockUser(userId)
+        // The server removed the friendship too; drop the friend from the local moment cache.
+        withContext(NonCancellable) {
+            cacheFriends { moments.get().removeFriend(session, userId) }
+        }
+    }
+
+    override suspend fun unblockUser(userId: String): Result<Unit> = requestResult {
+        api.unblockUser(userId)
+    }
+
     private suspend fun cacheFriends(write: suspend () -> Unit) {
         suspendRunCatching { write() }.onFailure { error ->
             Log.w("MomentoJournal", "Unable to update the cached friends", error)

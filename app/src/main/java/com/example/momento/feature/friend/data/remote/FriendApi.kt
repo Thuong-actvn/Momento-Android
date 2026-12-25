@@ -38,4 +38,13 @@ interface FriendApi {
 
     @DELETE("friends/{friendUserId}")
     suspend fun removeFriend(@Path("friendUserId") friendUserId: String)
+
+    @GET("users/me/blocks")
+    suspend fun getBlockedUsers(): ApiResponse<List<PublicProfileDto>>
+
+    @POST("users/{userId}/block")
+    suspend fun blockUser(@Path("userId") userId: String)
+
+    @DELETE("users/{userId}/block")
+    suspend fun unblockUser(@Path("userId") userId: String)
 }

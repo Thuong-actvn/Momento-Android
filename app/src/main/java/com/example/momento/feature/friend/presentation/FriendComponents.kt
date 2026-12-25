@@ -68,6 +68,45 @@ internal fun FriendCard(
 }
 
 @Composable
+internal fun BlockedUserCard(
+    profile: PublicProfile,
+    onUnblock: () -> Unit,
+    modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    error: String? = null,
+) {
+    MomentoCard(modifier = modifier, shape = MaterialTheme.shapes.extraLarge) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FriendIdentity(
+                profile = profile,
+                subtitle = stringResource(R.string.friend_blocked_status),
+                modifier = Modifier.weight(1f),
+            )
+            MomentoPillButton(
+                text = stringResource(R.string.friend_unblock),
+                onClick = onUnblock,
+                primary = false,
+                isLoading = isLoading,
+                enabled = !isLoading,
+            )
+        }
+        error?.let {
+            Text(
+                text = it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
+}
+
+@Composable
 private fun FriendManageButton(
     profile: PublicProfile,
     onManage: () -> Unit,

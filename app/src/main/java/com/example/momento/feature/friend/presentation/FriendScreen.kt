@@ -63,6 +63,8 @@ fun FriendScreen(
     onAcceptRequest: (String) -> Unit = {},
     onRejectRequest: (String) -> Unit = {},
     onRemoveFriend: (String) -> Unit = {},
+    onBlockUser: (String) -> Unit = {},
+    onUnblockUser: (String) -> Unit = {},
 ) {
     val searching = state.searchQuery.isNotBlank()
     val listState = rememberLazyListState()
@@ -70,6 +72,7 @@ fun FriendScreen(
     var targetRequestId by rememberSaveable { mutableStateOf<String?>(null) }
     var friendToManageId by rememberSaveable { mutableStateOf<String?>(null) }
     var friendToRemoveId by rememberSaveable { mutableStateOf<String?>(null) }
+    var friendToBlockId by rememberSaveable { mutableStateOf<String?>(null) }
     val friendToManage = state.friends.find { it.id == friendToManageId }
     friendToManage?.let { friend ->
         FriendManagementSheet(
@@ -78,6 +81,28 @@ fun FriendScreen(
             onRemove = {
                 friendToManageId = null
                 friendToRemoveId = friend.id
+            },
+            onBlock = {
+                friendToManageId = null
+                friendToBlockId = friend.id
+            },
+        )
+    }
+    state.friends.find { it.id == friendToBlockId }?.let { friend ->
+        AlertDialog(
+            onDismissRequest = { friendToBlockId = null },
+            title = { Text(stringResource(R.string.friend_block_title)) },
+            text = { Text(stringResource(R.string.friend_block_message, friend.username)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onBlockUser(friend.id)
+                    friendToBlockId = null
+                }) { Text(stringResource(R.string.friend_block_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { friendToBlockId = null }) {
+                    Text(stringResource(R.string.friend_block_cancel))
+                }
             },
         )
     }
@@ -156,6 +181,7 @@ fun FriendScreen(
                     friendListContent(state, onRefresh) { friendId ->
                         friendToManageId = friendId
                     }
+                    blockedUsersContent(state, onUnblockUser)
                 }
             }
         }
@@ -243,6 +269,40 @@ private fun LazyListScope.friendListContent(
                 error = state.removeErrors[friend.id]?.let { stringResource(it) },
             )
         }
+    }
+}
+
+private fun LazyListScope.blockedUsersContent(
+    state: FriendUiState,
+    onUnblock: (String) -> Unit,
+) {
+    item(key = "blocked_header", contentType = "header") {
+        MomentoSectionHeader(
+            title = stringResource(R.string.friend_blocked_title),
+            count = if (state.hasLoadedBlocked) state.blockedUsers.size else null,
+            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+        )
+    }
+    state.blockedError?.let { error ->
+        item(key = "blocked_error", contentType = "feedback") {
+            Text(text = stringResource(error), color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (state.hasLoadedBlocked && state.blockedUsers.isEmpty()) {
+        item(key = "blocked_empty", contentType = "feedback") {
+            Text(text = stringResource(R.string.friend_blocked_empty),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp))
+        }
+    }
+    items(state.blockedUsers, key = { "blocked_${it.id}" }, contentType = { "blocked" }) { profile ->
+        BlockedUserCard(
+            profile = profile,
+            onUnblock = { onUnblock(profile.id) },
+            isLoading = profile.id in state.blockingUserIds,
+            error = state.blockErrors[profile.id]?.let { stringResource(it) },
+        )
     }
 }
 

@@ -52,6 +52,12 @@ data class FriendUiState(
     val responseErrors: Map<String, Int> = emptyMap(),
     val removingFriendIds: Set<String> = emptySet(),
     val removeErrors: Map<String, Int> = emptyMap(),
+    val blockedUsers: List<PublicProfile> = emptyList(),
+    val hasLoadedBlocked: Boolean = false,
+    @param:StringRes val blockedError: Int? = null,
+    /** Block or unblock requests in flight, by user id. */
+    val blockingUserIds: Set<String> = emptySet(),
+    val blockErrors: Map<String, Int> = emptyMap(),
 )
 
 @HiltViewModel
@@ -103,6 +109,65 @@ class FriendViewModel @Inject constructor(
     fun refreshFriends() {
         loadFriends(force = false)
         refreshRequests()
+        loadBlockedUsers()
+    }
+
+    private fun loadBlockedUsers() {
+        val account = accountVersion
+        viewModelScope.launch {
+            val result = repository.getBlockedUsers()
+            currentCoroutineContext().ensureActive()
+            if (account != accountVersion) return@launch
+            result.fold(
+                onSuccess = { blocked ->
+                    _state.update { it.copy(blockedUsers = blocked, hasLoadedBlocked = true, blockedError = null) }
+                },
+                onFailure = { error ->
+                    if (error.isSessionError()) clearSessionData()
+                    else _state.update { it.copy(blockedError = error.messageRes(R.string.friend_blocked_load_error)) }
+                },
+            )
+        }
+    }
+
+    /** Blocks a user; the server also ends the friendship and deletes pending requests. */
+    fun blockUser(userId: String) = changeBlock(userId, block = true)
+
+    fun unblockUser(userId: String) = changeBlock(userId, block = false)
+
+    private fun changeBlock(userId: String, block: Boolean) {
+        if (userId in _state.value.blockingUserIds) return
+        val version = accountVersion
+        _state.update { it.copy(blockingUserIds = it.blockingUserIds + userId, blockErrors = it.blockErrors - userId) }
+        viewModelScope.launch {
+            try {
+                val result = if (block) repository.blockUser(userId) else repository.unblockUser(userId)
+                currentCoroutineContext().ensureActive()
+                if (version != accountVersion) return@launch
+                result.fold(
+                    onSuccess = {
+                        _state.update { state -> state.copy(
+                            friends = if (block) state.friends.filterNot { it.id == userId } else state.friends,
+                            blockedUsers = if (block) state.blockedUsers else state.blockedUsers.filterNot { it.id == userId },
+                        ) }
+                        refreshRelationships()
+                        loadBlockedUsers()
+                    },
+                    onFailure = { error ->
+                        if (error.isSessionError()) clearSessionData()
+                        else _state.update { state -> state.copy(
+                            blockErrors = state.blockErrors + (userId to error.messageRes(
+                                if (block) R.string.friend_block_error else R.string.friend_unblock_error,
+                            )),
+                        ) }
+                    },
+                )
+            } finally {
+                if (version == accountVersion) {
+                    _state.update { state -> state.copy(blockingUserIds = state.blockingUserIds - userId) }
+                }
+            }
+        }
     }
 
     fun refreshRequests() = loadRequests(force = false)

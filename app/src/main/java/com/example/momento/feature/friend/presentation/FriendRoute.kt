@@ -36,6 +36,8 @@ fun FriendRoute(
         onAcceptRequest = { viewModel.respondRequest(it, FriendRequestAction.ACCEPT) },
         onRejectRequest = { viewModel.respondRequest(it, FriendRequestAction.REJECT) },
         onRemoveFriend = viewModel::removeFriend,
+        onBlockUser = viewModel::blockUser,
+        onUnblockUser = viewModel::unblockUser,
         modifier = modifier,
     )
 }
