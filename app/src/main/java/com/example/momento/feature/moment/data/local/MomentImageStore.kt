@@ -12,7 +12,8 @@ import javax.inject.Singleton
 /** Shares avatar image handling, with separate files and the photo API's 20 MiB limit. */
 @Singleton
 class MomentImageStore @Inject constructor(@ApplicationContext context: Context) {
-    private val images = ImageFileStore(context, "moment", MAX_IMAGE_BYTES)
+    // 1440 px keeps photos sharp on phone screens at a fraction of a camera original's size.
+    private val images = ImageFileStore(context, "moment", MAX_IMAGE_BYTES, maxUploadEdge = 1440)
 
     /** CameraX can write directly into this file when the camera UI is implemented. */
     fun createCameraFile(): File = images.createCameraFile()

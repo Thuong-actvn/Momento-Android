@@ -17,7 +17,7 @@ class InvalidAvatarException(val tooLarge: Boolean = false) : IOException()
 /** Owns temporary images so drafts survive rotation without keeping library URI permissions. */
 @Singleton
 class AvatarImageStore @Inject constructor(@ApplicationContext context: Context) {
-    private val images = ImageFileStore(context, "avatar", 5L * 1024 * 1024)
+    private val images = ImageFileStore(context, "avatar", 5L * 1024 * 1024, maxUploadEdge = 1024)
 
     fun createCameraUri(): Uri = images.createCameraUri()
 

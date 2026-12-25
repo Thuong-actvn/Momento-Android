@@ -1,7 +1,12 @@
 package com.example.momento.core.media
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
@@ -14,11 +19,16 @@ internal data class StoredImage(val file: File, val mimeType: String)
 
 internal class InvalidImageException(val tooLarge: Boolean = false) : IOException()
 
-/** Copies camera/library images into owned cache files without changing their contents. */
+/**
+ * Copies camera/library images into owned cache files, then re-encodes them for upload: the
+ * longest edge is limited to [maxUploadEdge] pixels, EXIF orientation is applied to the pixels,
+ * and the result is a fresh JPEG without any EXIF metadata (no GPS location, device or time).
+ */
 internal class ImageFileStore(
     private val context: Context,
     directoryPrefix: String,
     private val maxBytes: Long,
+    private val maxUploadEdge: Int,
 ) {
     private val drafts = File(context.cacheDir, "${directoryPrefix}_drafts")
     private val camera = File(context.cacheDir, "${directoryPrefix}_camera")
@@ -66,10 +76,77 @@ internal class ImageFileStore(
                 bounds.outHeight !in 1..MAX_IMAGE_DIMENSION ||
                 mimeType !in setOf("image/jpeg", "image/png", "image/webp")
             ) throw InvalidImageException()
-            StoredImage(file, mimeType)
+            ensureActive()
+            val normalized = normalizeForUpload(file, bounds.outWidth, bounds.outHeight)
+            file.delete()
+            normalized
         } catch (error: Exception) {
             file.delete()
             throw error
+        }
+    }
+
+    private fun normalizeForUpload(source: File, width: Int, height: Int): StoredImage {
+        val orientation = ExifInterface(source.absolutePath)
+            .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        // Decode at the smallest power-of-two scale that still covers the target size.
+        var sampleSize = 1
+        while (maxOf(width, height) / (sampleSize * 2) >= maxUploadEdge) sampleSize *= 2
+        val decoded = BitmapFactory.decodeFile(
+            source.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sampleSize },
+        ) ?: throw InvalidImageException()
+
+        val scale = minOf(1f, maxUploadEdge.toFloat() / maxOf(decoded.width, decoded.height))
+        val matrix = Matrix().apply {
+            postScale(scale, scale)
+            applyExifOrientation(orientation)
+        }
+        val transformed = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        // JPEG has no alpha channel: flatten transparent PNG/WebP pixels onto white.
+        val opaque = if (transformed.hasAlpha()) {
+            Bitmap.createBitmap(transformed.width, transformed.height, Bitmap.Config.ARGB_8888).also { target ->
+                Canvas(target).apply {
+                    drawColor(Color.WHITE)
+                    drawBitmap(transformed, 0f, 0f, null)
+                }
+            }
+        } else {
+            transformed
+        }
+
+        val output = File.createTempFile("image_", ".jpg", drafts)
+        try {
+            output.outputStream().use { stream ->
+                if (!opaque.compress(Bitmap.CompressFormat.JPEG, UPLOAD_JPEG_QUALITY, stream)) {
+                    throw InvalidImageException()
+                }
+            }
+            if (output.length() > maxBytes) throw InvalidImageException(tooLarge = true)
+            return StoredImage(output, "image/jpeg")
+        } catch (error: Exception) {
+            output.delete()
+            throw error
+        } finally {
+            listOf(decoded, transformed, opaque).distinct().forEach(Bitmap::recycle)
+        }
+    }
+
+    private fun Matrix.applyExifOrientation(orientation: Int) {
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                postRotate(90f)
+                postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                postRotate(270f)
+                postScale(-1f, 1f)
+            }
         }
     }
 
@@ -105,5 +182,6 @@ internal class ImageFileStore(
 
     companion object {
         private const val MAX_IMAGE_DIMENSION = 8192
+        private const val UPLOAD_JPEG_QUALITY = 85
     }
 }
