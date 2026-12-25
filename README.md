@@ -25,6 +25,17 @@
 | **Friends and notifications** | Search by username, send and respond to friend requests, and manage your friends list. View incoming requests and acceptances in Notifications and mark them as read individually or all at once. |
 | **Account and profile** | Sign in with Google or verify a Vietnamese phone number with a one-time code. Complete your profile on first sign-in and update your display name, birthday, and profile photo. |
 
+## 🔐 Security
+
+| Area | What the app does |
+| --- | --- |
+| Transport | Release builds require an `https://` backend URL, block cleartext traffic and accept only modern TLS. The realtime socket uses WSS. |
+| Sign-in | Firebase Authentication (Google with a verified nonce, or phone OTP). Each API request carries the Firebase ID token, which is refreshed on 401. |
+| End-to-end encrypted chat | Each account has an EC P-256 key pair on the device. The private key is wrapped by a non-exportable Android Keystore key. Messages and photo replies are encrypted with ECDH + HKDF-SHA256 + AES-256-GCM before they are sent, and decrypted only on the participants' devices. |
+| Encrypted moments | The backend stores photos encrypted. The app loads them from the API with the user's token; the token is never sent to other image hosts. |
+| Photo privacy | Before upload, images are resized (1440 px for moments, 1024 px for avatars) and re-encoded as JPEG without EXIF metadata, so location, device and capture time are not shared. |
+| Local data | App data is excluded from cloud backup and device transfer, and screenshots are blocked in release builds. |
+
 ## 🌐 System Overview
 
 - **Momento Android** renders the UI, manages sign-in state, calls the backend API, and updates the widget. Room stores cached records, and photo previews are kept as local files.
