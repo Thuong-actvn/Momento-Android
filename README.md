@@ -107,13 +107,18 @@ cd Momento-Android
 
 ### 2. Configure the backend URL
 
-In `app/build.gradle.kts`, set `BACKEND_BASE_URL` in `defaultConfig` to an address your device or emulator can reach. Keep the trailing `/`.
+Set the backend URLs in `local.properties` (or as Gradle properties). Keep the trailing `/`.
 
-```kotlin
-buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:8080/api/v1/\"")
+```properties
+# Debug: the backend behind Caddy on your LAN (HTTPS + WSS), or plain HTTP for quick tests
+BACKEND_BASE_URL_DEBUG=https://192.168.1.10/api/v1/
+# Release: must use https://, otherwise the build fails
+BACKEND_BASE_URL_RELEASE=https://api.momento.app/api/v1/
 ```
 
-This example uses the Android Emulator with the backend running on your development machine at port `8080`. On a physical device, use the backend's local network IP address or hostname. The app derives the `/ws/websocket` endpoint from this URL.
+The app derives the realtime endpoint from this URL: `https://…` connects over WSS, and release builds refuse a non-TLS realtime endpoint. Release builds also block cleartext traffic and accept only modern TLS.
+
+To test HTTPS on a phone against a development backend, install the backend's local Caddy root certificate on the phone (see the backend README, "HTTPS and WSS"). Debug builds trust user-installed CAs; release builds trust system CAs only.
 
 ### 3. Configure Firebase
 
