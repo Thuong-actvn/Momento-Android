@@ -96,12 +96,16 @@ class ChatE2ee @Inject constructor(
         return key
     }
 
-    private fun keyLookupFailure(error: ApiException): Exception =
-        if (error.code == "E2EE_KEY_NOT_FOUND") {
+    private fun keyLookupFailure(error: ApiException): Exception = when (error.code) {
+        "E2EE_KEY_NOT_FOUND" ->
             ChatException(ChatError.E2EE_UNAVAILABLE, error.code, error.statusCode, cause = error)
-        } else {
-            error
-        }
+        // The key directory answers USER_NOT_FOUND for anyone who is not a current friend, so it
+        // cannot be used to probe accounts. For a known chat peer that means the friendship ended
+        // or a block exists: report it as "not allowed", not as a missing user.
+        "USER_NOT_FOUND" ->
+            ChatException(ChatError.FORBIDDEN, error.code, error.statusCode, cause = error)
+        else -> error
+    }
 
     private companion object {
         // A peer who reinstalls registers a new key; refetch it after a short while.
