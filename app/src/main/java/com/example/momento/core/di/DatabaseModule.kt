@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.example.momento.core.crypto.LocalDataKeys
 import com.example.momento.core.crypto.LocalFileCipher
+import com.example.momento.core.database.DeferredOpenHelperFactory
 import com.example.momento.core.database.MIGRATION_1_2
 import com.example.momento.core.database.MIGRATION_2_3
 import com.example.momento.core.database.MIGRATION_3_4
@@ -30,17 +31,21 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun momentoDatabase(@ApplicationContext context: Context, keys: LocalDataKeys): MomentoDatabase {
-        System.loadLibrary("sqlcipher")
-        val databaseKey = keys.databaseKey()
-        val file = context.getDatabasePath(DATABASE_NAME)
-        // The database is a cache that the app refills from the server. A plaintext file from an
-        // older version, or one encrypted with a key that no longer exists, is deleted, not migrated.
-        if (file.exists() && (isPlaintextSqlite(file) || keys.createdNewSecret)) {
-            context.deleteDatabase(DATABASE_NAME)
+        // Everything below runs on Room's first open (a background thread), not during injection.
+        val encryptedHelpers = DeferredOpenHelperFactory { configuration ->
+            System.loadLibrary("sqlcipher")
+            val databaseKey = keys.databaseKey()
+            val file = context.getDatabasePath(DATABASE_NAME)
+            // The database is a cache that the app refills from the server. A plaintext file from an
+            // older version, or one encrypted with a key that no longer exists, is deleted, not migrated.
+            if (file.exists() && (isPlaintextSqlite(file) || keys.createdNewSecret)) {
+                context.deleteDatabase(DATABASE_NAME)
+            }
+            // The helper keeps using the key array for later opens, so it is never zeroed.
+            SupportOpenHelperFactory(databaseKey).create(configuration)
         }
         return Room.databaseBuilder(context, MomentoDatabase::class.java, DATABASE_NAME)
-            // Room opens the database lazily, so the key array must stay intact (never zero it).
-            .openHelperFactory(SupportOpenHelperFactory(databaseKey))
+            .openHelperFactory(encryptedHelpers)
             .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
     }
