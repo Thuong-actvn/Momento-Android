@@ -322,6 +322,8 @@ class AuthRepositoryImpl @Inject constructor(
             } catch (error: Exception) {
                 Log.w("MomentoBackground", "Unable to delete the old FCM token", error)
             }
+            // Return Unit, not Log.w's result: R8 strips release logging only when it is unused.
+            Unit
         }
     }
 
