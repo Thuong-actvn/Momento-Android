@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only. Release builds use src/main/res/xml/network_security_config.xml. -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="true" />
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <!-- Lets a test phone trust the backend's local Caddy CA (HTTPS/WSS on a LAN IP). -->
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
 </network-security-config>
