@@ -23,7 +23,10 @@ class StompRealtimeSocketClient @Inject constructor(
     authInterceptor: AuthInterceptor,
 ) : RealtimeSocketClient {
     // Spring's /ws SockJS endpoint also exposes raw STOMP at /ws/websocket.
-    private val endpoint = checkNotNull(retrofit.baseUrl().resolve("/ws/websocket"))
+    // OkHttp opens an https URL as WSS (WebSocket over TLS).
+    private val endpoint = checkNotNull(retrofit.baseUrl().resolve("/ws/websocket")).also { url ->
+        check(BuildConfig.DEBUG || url.isHttps) { "Release builds must use WSS for realtime" }
+    }
 
     private val httpClient = OkHttpClient.Builder()
         .addInterceptor(authInterceptor)
