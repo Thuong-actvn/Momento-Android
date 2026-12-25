@@ -4,6 +4,7 @@ import com.example.momento.core.user.data.CurrentUserStore
 import com.example.momento.feature.chat.data.local.ChatRoomStore
 import com.example.momento.feature.chat.data.local.ChatSyncStateEntity
 import com.example.momento.feature.chat.data.mapper.backendUuid
+import com.example.momento.feature.chat.data.e2ee.ChatE2ee
 import com.example.momento.feature.chat.data.mapper.toDomain
 import com.example.momento.feature.chat.data.remote.ChatApi
 import com.example.momento.feature.chat.data.remote.ChatError
@@ -22,6 +23,7 @@ class ChatHistoryLoader @Inject constructor(
     private val api: ChatApi,
     private val store: ChatRoomStore,
     private val users: CurrentUserStore,
+    private val e2ee: ChatE2ee,
 ) {
     private var trackedGeneration = -1L
     private val peers = mutableMapOf<String, Peer>()
@@ -124,7 +126,7 @@ class ChatHistoryLoader @Inject constructor(
             )
         }
 
-        val page = fetchPage(state.peerId, cursor, limit)
+        val page = fetchPage(state.accountId, state.peerId, cursor, limit)
         val updatedState = state.copy(
             nextOlderCursor = if (page.hasMore) page.nextCursor else null,
             hasMore = page.hasMore,
@@ -138,7 +140,7 @@ class ChatHistoryLoader @Inject constructor(
         state: ChatSyncStateEntity,
         limit: Int,
     ): ChatMessagePage {
-        val firstPage = fetchPage(state.peerId, cursor = null, limit = limit)
+        val firstPage = fetchPage(state.accountId, state.peerId, cursor = null, limit = limit)
         val newestMessage = firstPage.data.firstOrNull()
         if (newestMessage == null) {
             return firstPage.copy(nextCursor = state.nextOlderCursor, hasMore = state.hasMore)
@@ -170,7 +172,7 @@ class ChatHistoryLoader @Inject constructor(
             // Cache each page now. Advance the sync marker only after the whole refresh succeeds.
             store.mergeMessages(session, state.peerId, page.data)
             users.checkSession(session)
-            page = fetchPage(state.peerId, nextCursor, limit)
+            page = fetchPage(state.accountId, state.peerId, nextCursor, limit)
         }
 
         val updatedState = if (page.hasMore) {
@@ -187,11 +189,11 @@ class ChatHistoryLoader @Inject constructor(
         return firstPage.copy(nextCursor = updatedState.nextOlderCursor, hasMore = updatedState.hasMore)
     }
 
-    private suspend fun fetchPage(peerId: String, cursor: String?, limit: Int): ChatMessagePage {
+    private suspend fun fetchPage(accountId: String, peerId: String, cursor: String?, limit: Int): ChatMessagePage {
         try {
             val response = api.getMessages(peerId, cursor, limit)
             return decodeChatResponse {
-                val page = response.requireData().toDomain()
+                val page = response.requireData().toDomain { content -> e2ee.decryptForDisplay(accountId, content) }
                 require(page.data.size <= limit) { "Message page exceeds the requested limit" }
                 if (page.hasMore) {
                     require(page.nextCursor != cursor) {

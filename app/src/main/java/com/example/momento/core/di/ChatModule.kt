@@ -1,6 +1,7 @@
 package com.example.momento.core.di
 
 import com.example.momento.feature.chat.data.remote.ChatApi
+import com.example.momento.feature.chat.data.remote.E2eeApi
 import com.example.momento.feature.chat.data.repository.ChatRepositoryImpl
 import com.example.momento.feature.chat.domain.repository.ChatRepository
 import dagger.Binds
@@ -21,5 +22,9 @@ abstract class ChatModule {
         @Provides
         @Singleton
         fun chatApi(retrofit: Retrofit): ChatApi = retrofit.create(ChatApi::class.java)
+
+        @Provides
+        @Singleton
+        fun e2eeApi(retrofit: Retrofit): E2eeApi = retrofit.create(E2eeApi::class.java)
     }
 }

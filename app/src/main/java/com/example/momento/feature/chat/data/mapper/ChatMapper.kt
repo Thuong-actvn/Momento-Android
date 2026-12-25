@@ -19,16 +19,17 @@ internal fun backendUuid(value: String): String {
 private fun required(value: String?, field: String): String =
     checkNotNull(value) { "Backend response is missing $field" }
 
-fun ConversationSummaryDto.toDomain(): ConversationSummary = ConversationSummary(
+/** [decrypt] turns an end-to-end encrypted envelope into readable text (or a placeholder). */
+fun ConversationSummaryDto.toDomain(decrypt: (String) -> String = { it }): ConversationSummary = ConversationSummary(
     conversationId = backendUuid(required(conversationId, "conversationId")),
     otherUserId = backendUuid(required(otherUserId, "otherUserId")),
     otherUserDisplayName = otherUserDisplayName,
     otherUserAvatarUrl = otherUserAvatarUrl,
-    lastMessageContent = lastMessageContent,
+    lastMessageContent = lastMessageContent?.let(decrypt),
     lastMessageAt = lastMessageAt?.let(Instant::parse),
 )
 
-fun MessageResponseDto.toDomain(): ChatMessage {
+fun MessageResponseDto.toDomain(decrypt: (String) -> String = { it }): ChatMessage {
     val messageType = ChatMessageType.valueOf(required(type, "type"))
     val photoId = referencePhotoId?.let(::backendUuid)
     require(messageType != ChatMessageType.PHOTO_COMMENT || photoId != null) {
@@ -43,14 +44,14 @@ fun MessageResponseDto.toDomain(): ChatMessage {
         senderId = backendUuid(required(senderId, "senderId")),
         senderDisplayName = senderDisplayName,
         type = messageType,
-        content = required(content, "content"),
+        content = decrypt(required(content, "content")),
         referencePhotoId = photoId,
         createdAt = createdAt?.let(Instant::parse),
     )
 }
 
-fun MessagePageDto.toDomain(): ChatMessagePage {
-    val messages = checkNotNull(data) { "Backend response is missing page data" }.map { it.toDomain() }
+fun MessagePageDto.toDomain(decrypt: (String) -> String = { it }): ChatMessagePage {
+    val messages = checkNotNull(data) { "Backend response is missing page data" }.map { it.toDomain(decrypt) }
     val more = checkNotNull(hasMore) { "Backend response is missing hasMore" }
     require(!more || (!nextCursor.isNullOrBlank() && messages.isNotEmpty())) {
         "A page with more messages must provide data and a cursor"

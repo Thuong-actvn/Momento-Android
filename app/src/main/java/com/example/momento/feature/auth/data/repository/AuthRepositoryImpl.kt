@@ -11,6 +11,7 @@ import com.example.momento.core.user.data.CurrentUserStore
 import com.example.momento.core.user.data.mapper.toDomain
 import com.example.momento.core.user.domain.model.CurrentUser
 import com.example.momento.feature.auth.data.local.OfflineSessionStore
+import com.example.momento.feature.chat.data.e2ee.ChatE2ee
 import com.example.momento.feature.auth.data.mapper.toDomain
 import com.example.momento.feature.auth.data.remote.AuthApi
 import com.example.momento.feature.auth.data.remote.dto.CompleteProfileRequest
@@ -28,6 +29,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -50,6 +53,8 @@ class AuthRepositoryImpl @Inject constructor(
     private val workScheduler: BackgroundWorkScheduler,
     private val messaging: Lazy<FirebaseMessaging>,
     private val widgetRenderer: WidgetRenderer,
+    private val chatE2ee: ChatE2ee,
+    private val appScope: CoroutineScope,
 ) : AuthRepository {
     override val currentUser = userStore.currentUser
     private val authMutex = Mutex()
@@ -275,9 +280,16 @@ class AuthRepositoryImpl @Inject constructor(
         messaging.get().isAutoInitEnabled = true
         workScheduler.registerFcmToken()
         workScheduler.refreshWidgetData()
+        // Publish this device's E2EE public key so friends can encrypt messages to it. Sending a
+        // message retries the registration, so a failure here only delays it.
+        appScope.launch {
+            suspendRunCatching { chatE2ee.registerDeviceKey(user.id) }
+                .onFailure { Log.w("MomentoE2ee", "Unable to register the E2EE public key", it) }
+        }
     }
 
     private suspend fun clearBackgroundSession(checkSession: () -> Unit = {}) {
+        chatE2ee.clearSessionCache()
         widgetStore.clearSession(checkSession = checkSession)
         widgetRenderer.clear()
         workScheduler.cancelSessionWork()

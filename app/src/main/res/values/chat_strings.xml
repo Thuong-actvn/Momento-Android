@@ -42,6 +42,8 @@
     <string name="chat_send_network_error">Không thể gửi tin nhắn. Hãy kiểm tra kết nối mạng.</string>
     <string name="chat_send_blocked">Không thể gửi tin nhắn do một trong hai tài khoản đã chặn người kia.</string>
     <string name="chat_recipient_deleted">Tài khoản người nhận đã bị xóa.</string>
+    <string name="chat_send_e2ee_unavailable">Người nhận chưa bật mã hóa đầu cuối. Tin nhắn chưa được gửi; hãy nhờ họ cập nhật và mở lại ứng dụng.</string>
+    <string name="chat_message_undecryptable">Không thể giải mã tin nhắn này trên thiết bị hiện tại.</string>
     <string name="chat_send_forbidden">Bạn không có quyền gửi tin nhắn cho người này.</string>
     <string name="chat_send_uncertain">Chưa xác nhận được tin nhắn đã gửi. Hãy làm mới và kiểm tra lịch sử trước khi gửi lại.</string>
 </resources>

@@ -3,6 +3,7 @@ package com.example.momento.feature.chat.data.realtime
 import com.example.momento.core.common.suspendRunCatching
 import com.example.momento.core.user.data.CurrentUserStore
 import com.example.momento.feature.chat.data.local.ChatRoomStore
+import com.example.momento.feature.chat.data.e2ee.ChatE2ee
 import com.example.momento.feature.chat.data.mapper.toDomain
 import com.example.momento.feature.chat.data.remote.dto.MessageResponseDto
 import com.example.momento.feature.chat.data.repository.ChatHistoryLoader
@@ -22,6 +23,7 @@ class ChatRealtimeHandler @Inject constructor(
     private val store: ChatRoomStore,
     private val history: ChatHistoryLoader,
     private val repository: ChatRepositoryImpl,
+    private val e2ee: ChatE2ee,
 ) : ChatRealtime {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -29,7 +31,8 @@ class ChatRealtimeHandler @Inject constructor(
 
     override suspend fun receiveMessage(session: CurrentUserStore.Session, payload: JsonElement): Boolean {
         val response = json.decodeFromJsonElement<MessageResponseDto>(payload)
-        val message = response.toDomain()
+        val accountId = checkNotNull(session.userId)
+        val message = response.toDomain { content -> e2ee.decryptForDisplay(accountId, content) }
         if (message.senderId == session.userId) {
             // The sender already received this message in the REST response.
             return false

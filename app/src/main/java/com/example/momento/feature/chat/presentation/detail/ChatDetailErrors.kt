@@ -33,6 +33,7 @@ fun chatSendError(error: Throwable): Int {
         ChatError.INVALID_INPUT -> R.string.chat_message_invalid
         ChatError.FORBIDDEN, ChatError.PHOTO_ACCESS_DENIED -> R.string.chat_send_forbidden
         ChatError.NETWORK -> R.string.chat_send_network_error
+        ChatError.E2EE_UNAVAILABLE -> R.string.chat_send_e2ee_unavailable
         else -> R.string.chat_send_error
     }
 }

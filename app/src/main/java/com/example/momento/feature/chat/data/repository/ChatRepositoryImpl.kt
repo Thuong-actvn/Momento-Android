@@ -3,6 +3,7 @@ package com.example.momento.feature.chat.data.repository
 import com.example.momento.core.common.suspendRunCatching
 import com.example.momento.core.realtime.RealtimeNetworkMonitor
 import com.example.momento.core.user.data.CurrentUserStore
+import com.example.momento.feature.chat.data.e2ee.ChatE2ee
 import com.example.momento.feature.chat.data.local.ChatRoomStore
 import com.example.momento.feature.chat.data.mapper.backendUuid
 import com.example.momento.feature.chat.data.mapper.toDomain
@@ -47,6 +48,7 @@ class ChatRepositoryImpl @Inject constructor(
     private val history: ChatHistoryLoader,
     private val network: RealtimeNetworkMonitor,
     private val scope: CoroutineScope,
+    private val e2ee: ChatE2ee,
 ) : ChatRepository {
     override val conversations = store.conversations
 
@@ -77,7 +79,8 @@ class ChatRepositoryImpl @Inject constructor(
         users.checkSession(session)
         val response = api.getConversations()
         val conversations = decodeChatResponse {
-            response.requireData().map { conversation -> conversation.toDomain() }
+            val decrypt = decryptFor(session)
+            response.requireData().map { conversation -> conversation.toDomain(decrypt) }
         }
         store.mergeConversations(session, conversations)
         return conversations
@@ -94,13 +97,13 @@ class ChatRepositoryImpl @Inject constructor(
     }
 
     override suspend fun sendText(otherUserId: String, content: String): Result<ChatMessage> {
+        val prepared = encryptMessage(otherUserId, content).getOrElse { return Result.failure(it) }
         return requestResult(sending = true) { session ->
-            val peerId = validatePeer(otherUserId, session)
-            val body = messageBody(content)
+            val peerId = prepared.peerFor(session)
             checkSendConnection()
-            val response = api.sendText(peerId, body)
+            val response = api.sendText(peerId, messageBody(prepared.envelope))
             val message = decodeChatResponse {
-                val sent = response.requireData().toDomain()
+                val sent = response.requireData().toDomain(decryptFor(session))
                 require(sent.senderId == session.userId && sent.type == ChatMessageType.TEXT) {
                     "The backend returned a different sender or message type"
                 }
@@ -116,14 +119,14 @@ class ChatRepositoryImpl @Inject constructor(
         ownerId: String,
         content: String,
     ): Result<ChatMessage> {
+        val prepared = encryptMessage(ownerId, content).getOrElse { return Result.failure(it) }
         return requestResult(sending = true) { session ->
             val photo = backendUuid(photoId)
-            val owner = validatePeer(ownerId, session)
-            val body = messageBody(content)
+            val owner = prepared.peerFor(session)
             checkSendConnection()
-            val response = api.replyToMoment(photo, body)
+            val response = api.replyToMoment(photo, messageBody(prepared.envelope))
             val message = decodeChatResponse {
-                val sent = response.requireData().toDomain()
+                val sent = response.requireData().toDomain(decryptFor(session))
                 require(sent.senderId == session.userId) { "The backend returned a different sender" }
                 require(sent.type == ChatMessageType.PHOTO_COMMENT && sent.referencePhotoId == photo) {
                     "The backend returned a different message type or photo"
@@ -169,10 +172,35 @@ class ChatRepositoryImpl @Inject constructor(
         }
     }
 
-    private fun messageBody(content: String): RequestBody {
-        val text = content.trim()
-        require(text.isNotEmpty() && text.length <= 2000) { "Message content must contain 1..2000 characters" }
-        val json = Json.encodeToString(SendChatMessageRequest(text))
+    /** An outgoing message already encrypted on this device for one peer. */
+    private class EncryptedMessage(val accountId: String, val peerId: String, val envelope: String) {
+        fun peerFor(session: CurrentUserStore.Session): String {
+            if (session.userId != accountId) throw ChatException(ChatError.SESSION_CHANGED)
+            return peerId
+        }
+    }
+
+    /**
+     * Encrypts before the send request starts, so a key lookup failure is reported as a plain
+     * failure and never as a message whose delivery is uncertain.
+     */
+    private suspend fun encryptMessage(peerValue: String, content: String): Result<EncryptedMessage> =
+        requestResult { session ->
+            val peerId = validatePeer(peerValue, session)
+            val text = content.trim()
+            require(text.isNotEmpty() && text.length <= 2000) { "Message content must contain 1..2000 characters" }
+            checkSendConnection()
+            val accountId = checkNotNull(session.userId)
+            EncryptedMessage(accountId, peerId, e2ee.encryptFor(accountId, peerId, text))
+        }
+
+    private fun decryptFor(session: CurrentUserStore.Session): (String) -> String {
+        val accountId = checkNotNull(session.userId)
+        return { content -> e2ee.decryptForDisplay(accountId, content) }
+    }
+
+    private fun messageBody(envelope: String): RequestBody {
+        val json = Json.encodeToString(SendChatMessageRequest(envelope))
         val mediaType = "application/json; charset=utf-8".toMediaType()
         return json.toRequestBody(mediaType).oneShot()
     }

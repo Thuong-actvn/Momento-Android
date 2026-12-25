@@ -24,6 +24,8 @@ enum class ChatError {
     PHOTO_NOT_FOUND,
     PHOTO_ACCESS_DENIED,
     CONVERSATION_NOT_FOUND,
+    /** The recipient has no end-to-end encryption key yet, so nothing can be sent securely. */
+    E2EE_UNAVAILABLE,
     FORBIDDEN,
     REQUEST_FAILED,
     SERVER,
