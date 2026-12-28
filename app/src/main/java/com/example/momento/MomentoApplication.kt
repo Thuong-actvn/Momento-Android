@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import coil3.ImageLoader
+import coil3.memory.MemoryCache
+import com.example.momento.core.media.MediaMemoryPolicy
+import com.example.momento.core.media.MomentImageCoordinator
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -28,6 +31,8 @@ class MomentoApplication : Application(), Configuration.Provider, SingletonImage
     @Inject lateinit var workerFactory: HiltWorkerFactory
     @Inject lateinit var avatarImageStore: AvatarImageStore
     @Inject @ImageHttpClient lateinit var imageHttpClient: OkHttpClient
+    @Inject lateinit var momentStore: javax.inject.Provider<com.example.momento.feature.moment.data.local.MomentCacheStore>
+    @Inject lateinit var momentImages: MomentImageCoordinator
     @Inject lateinit var localFileCipher: LocalFileCipher
 
     // Every Coil request (feed, journal, widget) loads through the client that authenticates
@@ -35,7 +40,12 @@ class MomentoApplication : Application(), Configuration.Provider, SingletonImage
     // never reach Coil's disk cache, and Journal previews are decrypted in memory.
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
+            .memoryCache {
+                MemoryCache.Builder().maxSizeBytes(MediaMemoryPolicy.device(this).cacheBytes)
+                    .build().also { momentImages.memory = it }
+            }
             .components {
+                add(momentImages)
                 add(BackendImageCachePolicy(BuildConfig.BACKEND_BASE_URL.toHttpUrl()))
                 add(EncryptedFileFetcher.Factory(File(noBackupFilesDir, JournalPreviewStore.ROOT_DIRECTORY), localFileCipher))
                 add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }))
@@ -47,8 +57,24 @@ class MomentoApplication : Application(), Configuration.Provider, SingletonImage
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= TRIM_MEMORY_BACKGROUND) {
+            com.example.momento.core.media.MediaPressure.resumeAfter = android.os.SystemClock.elapsedRealtime() + 10_000L
+            momentImages.memory?.let { it.trimToSize(it.maxSize / 2) }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        momentImages.onDenied = { session, source ->
+            appScope.launch {
+                com.example.momento.core.common.suspendRunCatching {
+                    momentStore.get().revokeSource(session, source)
+                }
+            }
+        }
         appScope.launch {
             runCatching { avatarImageStore.cleanExpiredCache() }
             runCatching { purgePlaintextImageCacheOnce() }

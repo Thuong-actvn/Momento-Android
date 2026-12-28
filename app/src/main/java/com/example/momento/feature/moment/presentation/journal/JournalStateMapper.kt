@@ -19,7 +19,8 @@ object JournalStateMapper {
         val previousById = oldItems.associateBy { it.moment.id }
         val newItems = result.moments.map { moment ->
             val previous = previousById[moment.id]
-            val preview = if (previous != null && previous.moment.imageUrl == moment.imageUrl) {
+            val preview = moment.preview ?: if (previous != null && previous.moment.ownerId == moment.ownerId &&
+                previous.moment.imageUrl == moment.imageUrl) {
                 previous.preview ?: previous.moment.preview
             } else {
                 null

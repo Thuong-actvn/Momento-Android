@@ -29,6 +29,7 @@ internal class ImageFileStore(
     directoryPrefix: String,
     private val maxBytes: Long,
     private val maxUploadEdge: Int,
+    private val forMoments: Boolean = false,
 ) {
     private val drafts = File(context.cacheDir, "${directoryPrefix}_drafts")
     private val camera = File(context.cacheDir, "${directoryPrefix}_camera")
@@ -49,39 +50,63 @@ internal class ImageFileStore(
         }
     }
 
-    suspend fun prepare(uri: Uri): StoredImage = withContext(Dispatchers.IO) {
-        drafts.mkdirs()
-        val file = File.createTempFile("image_", ".image", drafts)
+    suspend fun prepare(uri: Uri, cameraInput: File? = null): StoredImage {
+        var prepared: StoredImage? = null
         try {
-            val input = context.contentResolver.openInputStream(uri) ?: throw InvalidImageException()
-            input.use { source ->
-                file.outputStream().use { target ->
-                    val buffer = ByteArray(8192)
-                    var total = 0L
-                    while (true) {
-                        ensureActive()
-                        val count = source.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        if (total > maxBytes) throw InvalidImageException(tooLarge = true)
-                        target.write(buffer, 0, count)
+            return withContext(Dispatchers.IO) {
+                drafts.mkdirs()
+                if (cameraInput != null) {
+                    require(cameraInput.parentFile?.canonicalFile == camera.canonicalFile &&
+                        cameraInput.canonicalFile.parentFile == camera.canonicalFile && uri == Uri.fromFile(cameraInput))
+                }
+                val file = cameraInput ?: File.createTempFile("image_", ".image", drafts)
+                try {
+                    if (cameraInput == null) {
+                        val input = context.contentResolver.openInputStream(uri) ?: throw InvalidImageException()
+                        input.use { source ->
+                            file.outputStream().use { target ->
+                                val buffer = ByteArray(8192)
+                                var total = 0L
+                                while (true) {
+                                    ensureActive()
+                                    val count = source.read(buffer)
+                                    if (count < 0) break
+                                    total += count
+                                    if (total > maxBytes) throw InvalidImageException(tooLarge = true)
+                                    target.write(buffer, 0, count)
+                                }
+                            }
+                        }
                     }
+                    ensureActive()
+                    if (file.length() > maxBytes) throw InvalidImageException(tooLarge = true)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(file.absolutePath, bounds)
+                    if (bounds.outWidth !in 1..MAX_IMAGE_DIMENSION ||
+                        bounds.outHeight !in 1..MAX_IMAGE_DIMENSION ||
+                        bounds.outMimeType !in setOf("image/jpeg", "image/png", "image/webp")
+                    ) throw InvalidImageException()
+                    ensureActive()
+                    val result = if (forMoments) {
+                        val output = File.createTempFile("image_", ".jpg", drafts)
+                        try {
+                            MomentImageProcessor.encode(file, bounds.outWidth, bounds.outHeight, maxUploadEdge, output)
+                            if (output.length() > maxBytes) throw InvalidImageException(tooLarge = true)
+                            StoredImage(output, "image/jpeg")
+                        } catch (error: Throwable) {
+                            output.delete()
+                            throw error
+                        }
+                    } else normalizeForUpload(file, bounds.outWidth, bounds.outHeight)
+                    prepared = result
+                    result
+                } finally {
+                    if (cameraInput == null) file.delete()
                 }
             }
-            ensureActive()
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, bounds)
-            val mimeType = bounds.outMimeType
-            if (bounds.outWidth !in 1..MAX_IMAGE_DIMENSION ||
-                bounds.outHeight !in 1..MAX_IMAGE_DIMENSION ||
-                mimeType !in setOf("image/jpeg", "image/png", "image/webp")
-            ) throw InvalidImageException()
-            ensureActive()
-            val normalized = normalizeForUpload(file, bounds.outWidth, bounds.outHeight)
-            file.delete()
-            normalized
-        } catch (error: Exception) {
-            file.delete()
+        } catch (error: Throwable) {
+            // withContext can discard a successful result on cancellation during dispatch.
+            prepared?.file?.delete()
             throw error
         }
     }
@@ -170,9 +195,9 @@ internal class ImageFileStore(
         camera.listFiles()?.forEach { it.delete() }
     }
 
-    fun cleanExpiredCache(maxAgeMillis: Long = 24L * 60 * 60 * 1000) {
+    fun cleanExpiredCache(maxAgeMillis: Long = 24L * 60 * 60 * 1000, activeDraft: String? = null) {
         val cutoff = System.currentTimeMillis() - maxAgeMillis
-        drafts.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
+        drafts.listFiles()?.filter { it.isFile && it.absolutePath != activeDraft && it.lastModified() < cutoff }?.forEach { it.delete() }
         camera.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
     }
 

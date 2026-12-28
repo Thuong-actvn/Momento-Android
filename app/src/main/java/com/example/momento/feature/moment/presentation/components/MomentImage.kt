@@ -23,6 +23,13 @@ import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.toBitmap
+import coil3.request.maxBitmapSize
+import coil3.size.Size
+import coil3.size.Scale
+import coil3.size.Precision
+import com.example.momento.core.media.MomentImageCoordinator
+
+enum class MomentImageUse { THUMBNAIL, FEED, DETAIL }
 
 const val MOMENT_IMAGE_ASPECT_RATIO = 4f / 5f
 
@@ -49,14 +56,21 @@ fun MomentImage(
     image: String,
     contentDescription: String?,
     modifier: Modifier = Modifier,
+    usage: MomentImageUse = MomentImageUse.FEED,
     onSuccess: () -> Unit = {},
-    onError: () -> Unit = {},
+    onError: (allowOfflineFallback: Boolean) -> Unit = {},
     onImageLoaded: ((Bitmap) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val savePreview = onImageLoaded != null
-    val request = remember(context, image, savePreview) {
+    val request = remember(context, image, savePreview, usage) {
         val builder = ImageRequest.Builder(context).data(image).crossfade(false)
+        // AsyncImage resolves the real Compose constraints for cards and thumbnails.
+        builder.memoryCacheKeyExtra(MomentImageCoordinator.MEDIA, usage.name)
+            .maxBitmapSize(Size(1440, 1440))
+        if (usage == MomentImageUse.DETAIL) {
+            builder.size(1440, 1440).scale(Scale.FIT).precision(Precision.EXACT)
+        }
         if (savePreview) builder.allowHardware(false)
         builder.build()
     }
@@ -70,6 +84,9 @@ fun MomentImage(
             onSuccess()
             onImageLoaded?.invoke(state.result.image.toBitmap())
         },
-        onError = { onError() },
+        onError = { state ->
+            val failure = state.result.throwable
+            onError(failure is java.io.IOException)
+        },
     )
 }

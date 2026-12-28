@@ -1,6 +1,9 @@
 package com.example.momento.feature.moment.data.repository
 
 import android.graphics.Bitmap
+import com.example.momento.feature.moment.data.local.PreviewQuality
+import com.example.momento.feature.moment.data.local.PreviewFetchFailure
+import kotlinx.coroutines.Deferred
 import android.util.Log
 import com.example.momento.core.common.suspendRunCatching
 import com.example.momento.core.network.ApiException
@@ -111,22 +114,34 @@ class MomentRepositoryImpl @Inject constructor(
         checkSession(session)
         checkPhotoWasNotRemoved(session, id)
         val store = journal.get()
-        val preview = suspendRunCatching {
-            val bitmap = store.downloadPreview(freshPhoto.imageUrl)
-            store.savePhoto(session, freshPhoto, bitmap)
-        }.onFailure { error ->
-            Log.w("MomentoJournal", "Unable to cache the opened Journal photo", error)
-        }.getOrNull()
+        val preview = try {
+            store.savePhoto(session, freshPhoto)
+            store.offer(session, freshPhoto, PreviewQuality.DETAIL, null).result.await()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (failure: PreviewFetchFailure) {
+            if (failure.status == 403 || failure.status == 404) {
+                removeJournalPhoto(session, id)
+                throw MomentException(MomentError.REQUEST_FAILED,
+                    backendCode = if (failure.status == 403) "PHOTO_ACCESS_DENIED" else "PHOTO_NOT_FOUND")
+            }
+            if (failure.status == 401) throw MomentException(MomentError.UNAUTHENTICATED)
+            throw MomentException(MomentError.SERVER, statusCode = failure.status)
+        } catch (failure: Exception) {
+            Log.w("MomentoJournal", "Unable to cache the opened Journal photo", failure)
+            if (!network.hasNetwork()) return@requestResult offlineJournalPhoto(session, photo, id)
+            null
+        }
+        checkSession(session)
         checkPhotoWasNotRemoved(session, id)
         memory.merge(session, listOf(freshPhoto))
         MyJournalPhoto(moment = freshPhoto, preview = preview, isOffline = !network.hasNetwork())
     }
 
-    override suspend fun saveMomentPreview(photo: Moment, bitmap: Bitmap): File? {
+    override fun offerMomentPreview(photo: Moment, bitmap: Bitmap, thumbnail: Boolean): Deferred<File?>? {
         val session = userStore.sessionOrNull() ?: return null
-        return suspendRunCatching { journal.get().saveLoadedPreview(session, photo, bitmap) }
-            .onFailure { Log.w("MomentoJournal", "Unable to save the displayed photo", it) }
-            .getOrNull()
+        val quality = if (thumbnail) PreviewQuality.THUMBNAIL else PreviewQuality.FEED
+        return journal.get().offer(session, photo, quality, bitmap).result
     }
 
     private fun canUseNetwork(): Boolean = network.hasNetwork() && !userStore.isUsingCachedSession()
@@ -201,8 +216,9 @@ class MomentRepositoryImpl @Inject constructor(
                 throw MomentException(MomentError.INVALID_RESPONSE)
             }
             memory.merge(session, page.data)
-            cacheSafely { journal.get().savePage(session, page, saveOwnCursor = false) }
-            return page
+            var result = page
+            cacheSafely { result = journal.get().savePage(session, page, saveOwnCursor = false) }
+            return result
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

@@ -1,6 +1,7 @@
 package com.example.momento.feature.moment.presentation.journal
 
 import android.graphics.Bitmap
+import com.example.momento.feature.moment.presentation.components.MomentImageUse
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -120,6 +121,7 @@ fun JournalPhoto(
     contentDescription: String,
     isOffline: Boolean = false,
     fallbackUrl: String = "",
+    detail: Boolean = false,
     onImageLoaded: ((Bitmap) -> Unit)? = null,
 ) {
     var retryCount by remember(imageUrl) { mutableIntStateOf(0) }
@@ -134,10 +136,11 @@ fun JournalPhoto(
             key(source, retryCount) {
                 MomentImage(
                     image = source,
+                    usage = if (detail) MomentImageUse.DETAIL else MomentImageUse.THUMBNAIL,
                     contentDescription = contentDescription,
                     onSuccess = { hasError = false },
                     onError = {
-                        if (!useFallback && fallbackUrl.isNotBlank() && fallbackUrl != imageUrl) {
+                        if (it && !useFallback && fallbackUrl.isNotBlank() && fallbackUrl != imageUrl) {
                             useFallback = true
                         } else {
                             hasError = true

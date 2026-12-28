@@ -153,7 +153,7 @@ private fun FeedPhoto(
                     contentDescription = contentDescription,
                     onSuccess = { status = FeedPhotoStatus.SUCCESS },
                     onError = {
-                        if (!isOffline && !usePreview && previewUrl.isNotBlank()) {
+                        if (it && !isOffline && !usePreview && previewUrl.isNotBlank()) {
                             usePreview = true
                         } else {
                             status = FeedPhotoStatus.ERROR

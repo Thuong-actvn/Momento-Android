@@ -16,7 +16,8 @@ import java.io.File
 import java.io.IOException
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okio.Buffer
+import okio.buffer
+import okio.source
 import okio.FileSystem
 
 /**
@@ -29,9 +30,10 @@ class EncryptedFileFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult {
+        if (file.length() !in 33L..(20L * 1024 * 1024 + 33)) throw IOException("Invalid preview size")
         val plain = cipher.decryptOrNull(file.readBytes()) ?: throw IOException("Unreadable encrypted preview")
         return SourceFetchResult(
-            source = ImageSource(Buffer().write(plain), FileSystem.SYSTEM),
+            source = ImageSource(plain.inputStream().source().buffer(), FileSystem.SYSTEM),
             mimeType = "image/jpeg",
             dataSource = DataSource.DISK,
         )

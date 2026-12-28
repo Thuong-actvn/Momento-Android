@@ -39,6 +39,11 @@ class CameraViewModel @Inject constructor(
     private var pendingCameraFile: File? = null
     private var imageJob: Job? = null
 
+    init {
+        val active = savedState.get<String>("draftPath")
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { images.cleanExpired(active) }
+    }
+
     // Guard concurrent image operations without exposing a loading state to the UI.
     private val hasImageOperation: Boolean get() = pendingCameraFile != null || imageJob?.isActive == true
 
@@ -173,7 +178,7 @@ class CameraViewModel @Inject constructor(
         _state.update { it.copy(error = null) }
         imageJob = viewModelScope.launch {
             try {
-                val image = images.prepare(uri)
+                val image = images.prepare(uri, cameraFile)
                 saveDraft(image)
             } catch (error: CancellationException) {
                 // Hủy thao tác khi bỏ nháp hoặc rời màn hình không phải là lỗi đọc ảnh.

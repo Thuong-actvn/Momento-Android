@@ -32,6 +32,9 @@ interface MomentCacheDao {
     )
     suspend fun getCachedPhotos(accountId: String, ownerId: String?, includeOwn: Boolean): List<CachedMomentEntity>
 
+    @Query("SELECT photoId FROM moment_cache WHERE accountId = :accountId AND imageUrl = :url")
+    suspend fun getPhotoIdsForSource(accountId: String, url: String): List<String>
+
     @Query("SELECT photoId FROM moment_cache WHERE accountId = :accountId AND ownerId = :ownerId")
     suspend fun getPhotoIdsForOwner(accountId: String, ownerId: String): List<String>
 
@@ -46,6 +49,9 @@ interface MomentCacheDao {
         """,
     )
     suspend fun getExcessPhotos(accountId: String, keep: Int): List<String>
+
+    @Query("SELECT previewRelativePath FROM moment_cache WHERE accountId = :accountId AND previewRelativePath IS NOT NULL")
+    suspend fun livePaths(accountId: String): List<String>
 
     @Query("UPDATE moment_cache SET previewRelativePath = :path WHERE accountId = :accountId AND photoId = :photoId")
     suspend fun updatePreview(accountId: String, photoId: String, path: String)

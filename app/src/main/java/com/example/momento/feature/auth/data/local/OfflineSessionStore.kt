@@ -6,6 +6,8 @@ import com.example.momento.core.user.domain.model.CurrentUser
 import com.example.momento.feature.auth.domain.repository.SavedAccount
 import com.example.momento.feature.moment.data.local.JournalPreviewStore
 import javax.inject.Inject
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 class OfflineSessionStore @Inject constructor(
     private val database: MomentoDatabase,
@@ -22,12 +24,13 @@ class OfflineSessionStore @Inject constructor(
 
     suspend fun save(firebaseUid: String, user: CurrentUser) {
         check(user.isProfileCompleted)
+        val expired = mutableSetOf<String>()
         database.withTransaction {
             val previous = sessions.read()
             if (previous != null &&
                 (previous.firebaseUid != firebaseUid || previous.backendUserId != user.id)
             ) {
-                deleteAccountCache(previous.backendUserId)
+                expired += deleteAccountCache(previous.backendUserId)
             }
             sessions.save(
                 OfflineSessionEntity(
@@ -37,27 +40,34 @@ class OfflineSessionStore @Inject constructor(
                 )
             )
         }
+        withContext(NonCancellable) {
+            for (id in expired) previews.deleteAccount(id)
+        }
     }
 
     suspend fun forget(activeUserId: String? = null) {
+        val expired = mutableSetOf<String>()
         database.withTransaction {
             val savedUserId = sessions.read()?.backendUserId
             sessions.delete()
             if (savedUserId != null) {
-                deleteAccountCache(savedUserId)
+                expired += deleteAccountCache(savedUserId)
             }
             if (activeUserId != null && activeUserId != savedUserId) {
-                deleteAccountCache(activeUserId)
+                expired += deleteAccountCache(activeUserId)
             }
+        }
+        withContext(NonCancellable) {
+            for (id in expired) previews.deleteAccount(id)
         }
     }
 
-    private suspend fun deleteAccountCache(userId: String) {
+    private suspend fun deleteAccountCache(userId: String): String {
         chat.deleteConversations(userId)
         chat.deleteSyncState(userId)
         journal.deleteAccountPhotos(userId)
         journal.deleteFriends(userId)
         journal.deleteSyncState(userId)
-        previews.deleteAccount(userId)
+        return userId
     }
 }

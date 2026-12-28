@@ -39,7 +39,8 @@ interface MomentRepository {
 
     suspend fun openJournalPhoto(photo: Moment): Result<MyJournalPhoto>
 
-    suspend fun saveMomentPreview(photo: Moment, bitmap: Bitmap): File?
+    /** Synchronous admission so a waiting coroutine never captures an unbudgeted bitmap. */
+    fun offerMomentPreview(photo: Moment, bitmap: Bitmap, thumbnail: Boolean): kotlinx.coroutines.Deferred<File?>?
 
     /** CUSTOM with no viewers saves for the owner only. Uploads are never retried here. */
     suspend fun uploadMoment(

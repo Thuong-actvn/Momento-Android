@@ -179,9 +179,9 @@ class JournalViewModel @Inject constructor(
     fun savePreview(item: JournalItem, bitmap: Bitmap) {
         val version = userStore.sessionVersion.value
         val photo = item.moment
+        val save = moments.offerMomentPreview(photo, bitmap, thumbnail = true) ?: return
         viewModelScope.launch {
-            if (userStore.sessionVersion.value != version) return@launch
-            val preview = moments.saveMomentPreview(photo, bitmap) ?: return@launch
+            val preview = com.example.momento.core.common.suspendRunCatching { save.await() }.getOrNull() ?: return@launch
             if (userStore.sessionVersion.value != version) return@launch
             _state.update { current ->
                 current.copy(items = current.items.map { row ->

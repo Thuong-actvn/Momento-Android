@@ -112,6 +112,7 @@ fun JournalDetailScreen(
                             else -> {
                                 JournalPhoto(
                                     imageUrl = journalImageSource(item, state.isOffline),
+                                    detail = true,
                                     contentDescription = stringResource(R.string.journal_image_description, ownerName),
                                     isOffline = state.isOffline,
                                 )

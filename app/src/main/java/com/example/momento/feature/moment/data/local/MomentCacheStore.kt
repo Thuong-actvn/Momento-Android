@@ -1,6 +1,15 @@
 package com.example.momento.feature.moment.data.local
 
 import android.graphics.Bitmap
+import com.example.momento.core.realtime.RealtimeNetworkMonitor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import androidx.room.withTransaction
 import com.example.momento.core.database.MomentoDatabase
 import com.example.momento.core.user.data.CurrentUserStore
@@ -27,7 +36,14 @@ class MomentCacheStore @Inject constructor(
     private val users: CurrentUserStore,
     private val memory: MomentMemoryStore,
     private val previews: JournalPreviewStore,
+    scope: CoroutineScope,
+    network: RealtimeNetworkMonitor,
 ) {
+    private val reconcileLock = Mutex()
+    private var reconciledGeneration: Long? = null
+    internal var transactionMeasured: ((Long) -> Unit)? = null
+    internal val saves = PreviewSaveCoordinator(scope, users, network, previews.policy, ::persistPreview)
+
     private val dao = database.momentCacheDao()
     private var blockedGeneration: Long? = null
     private val blockedOwners = mutableSetOf<String>()
@@ -63,46 +79,50 @@ class MomentCacheStore @Inject constructor(
         return photo?.toJournalPhoto()
     }
 
-    suspend fun downloadPreview(imageUrl: String): Bitmap? = previews.loadBitmap(imageUrl)
+    private fun MutableList<CachedMomentEntity>.retain(
+        previous: CachedMomentEntity?, photo: Moment,
+    ): String? {
+        if (previous == null) return null
+        if (previous.ownerId == photo.ownerId && previous.imageUrl == photo.imageUrl) {
+            return previous.previewRelativePath
+        }
+        add(previous)
+        return null
+    }
 
-    suspend fun savePhoto(
-        session: CurrentUserStore.Session,
-        photo: Moment,
-        bitmap: Bitmap? = null,
-    ): File? {
-        var preview: File? = null
+    suspend fun savePhoto(session: CurrentUserStore.Session, photo: Moment): File? {
+        var path: String? = null
         writeForSession(session) { accountId ->
             if (photo.id in memory.removedPhotoIds(session) || isOwnerBlocked(session, photo.ownerId)) {
                 return@writeForSession
             }
-
-            val previous = dao.getPhotos(accountId, listOf(photo.id)).firstOrNull()
-            var path = previous?.previewRelativePath
-            if (bitmap != null) {
-                path = previews.save(accountId, photo.id, bitmap) ?: path
-            }
+            path = retain(dao.getPhotos(accountId, listOf(photo.id)).firstOrNull(), photo)
             dao.upsertPhotos(listOf(photo.toJournalRow(accountId, path)))
             trimCache(accountId)
-            preview = previews.find(accountId, photo.id, path)
         }
-        return preview
+        return previews.find(checkNotNull(session.userId), photo.id, path)
     }
 
-    suspend fun savePage(session: CurrentUserStore.Session, page: CursorPage<Moment>, saveOwnCursor: Boolean = true) {
+    suspend fun savePage(
+        session: CurrentUserStore.Session,
+        page: CursorPage<Moment>,
+        saveOwnCursor: Boolean = true,
+    ): CursorPage<Moment> {
+        val retained = mutableMapOf<String, String>()
         writeForSession(session) { accountId ->
             // Retry any local deletion that failed after the server accepted it.
             val removedIds = memory.removedPhotoIds(session)
             for (ids in removedIds.chunked(500)) {
-                dao.deletePhotos(accountId, ids)
+                removePhotos(accountId, ids)
             }
-            if (removedIds.isNotEmpty()) previews.deletePhotos(accountId, removedIds)
 
             val photos = page.data.filterNot { it.id in removedIds || isOwnerBlocked(session, it.ownerId) }
             if (photos.isNotEmpty()) {
                 val previous = dao.getPhotos(accountId, photos.map { it.id }).associateBy { it.photoId }
                 val rows = photos.map { photo ->
                     val oldPhoto = previous[photo.id]
-                    val preview = oldPhoto?.previewRelativePath
+                    val preview = retain(oldPhoto, photo)
+                    if (preview != null) retained[photo.id] = preview
                     photo.toJournalRow(accountId, preview)
                 }
                 dao.upsertPhotos(rows)
@@ -114,6 +134,12 @@ class MomentCacheStore @Inject constructor(
             }
             trimCache(accountId)
         }
+        if (retained.isEmpty()) return page
+        val account = checkNotNull(session.userId)
+        return page.copy(data = page.data.map { photo ->
+            val path = retained[photo.id] ?: return@map photo
+            photo.copy(preview = previews.find(account, photo.id, path))
+        })
     }
 
     suspend fun getCachedPhotos(
@@ -131,22 +157,58 @@ class MomentCacheStore @Inject constructor(
         return photos
     }
 
-    suspend fun saveLoadedPreview(session: CurrentUserStore.Session, photo: Moment, bitmap: Bitmap): File? {
-        var preview: File? = null
-        writeForSession(session) { accountId ->
-            if (photo.id in memory.removedPhotoIds(session) || isOwnerBlocked(session, photo.ownerId)) {
-                return@writeForSession
-            }
-            val row = dao.getPhotos(accountId, listOf(photo.id)).firstOrNull() ?: return@writeForSession
-            if (row.imageUrl != photo.imageUrl || row.ownerId != photo.ownerId) return@writeForSession
-            preview = previews.find(accountId, photo.id, row.previewRelativePath)
-            if (preview != null) return@writeForSession
+    internal fun offer(session: CurrentUserStore.Session, photo: Moment, quality: PreviewQuality, bitmap: Bitmap?) =
+        saves.offer(session, photo, quality, bitmap)
 
-            val path = previews.save(accountId, photo.id, bitmap) ?: return@writeForSession
-            dao.updatePreview(accountId, photo.id, path)
-            preview = previews.find(accountId, photo.id, path)
+    private suspend fun current(key: MomentMediaKey): CachedMomentEntity? {
+        users.checkSession(key.session)
+        if (key.photoId in memory.removedPhotoIds(key.session)) return null
+        val row = dao.getPhotos(key.accountId, listOf(key.photoId)).singleOrNull() ?: return null
+        if (!key.matches(row)) return null
+        if (row.ownerId != row.accountId && row.cachedAt < System.currentTimeMillis() - FRIEND_CACHE_MILLIS) return null
+        return row
+    }
+
+    private suspend fun persistPreview(key: MomentMediaKey, quality: PreviewQuality, bitmap: Bitmap?): File? {
+        val account = key.accountId
+        reconcileLock.withLock {
+            if (reconciledGeneration != key.session.generation) {
+                users.checkSession(key.session)
+                previews.reconcile(account, dao.livePaths(account).toSet())
+                reconciledGeneration = key.session.generation
+            }
         }
-        return preview
+        val before = current(key) ?: return null
+        val old = before.previewRelativePath
+        if (quality != PreviewQuality.DETAIL || JournalPreviewStore.detail(old)) {
+            val saved = previews.find(account, key.photoId, old, authenticate = quality == PreviewQuality.DETAIL)
+            if (saved != null) return saved
+        }
+        val input = bitmap ?: previews.loadBitmap(key.url, quality)
+        val path = previews.newPath(account, key.photoId, quality)
+        var published = false
+        try {
+            previews.write(account, key.photoId, path, input, quality)
+            currentCoroutineContext().ensureActive()
+            // Cancellation after commit must never remove the newly published file.
+            withContext(NonCancellable) {
+                published = database.withTransaction {
+                    val started = System.nanoTime()
+                    val row = current(key) ?: return@withTransaction false
+                    if (row.previewRelativePath != old || isOwnerBlocked(key.session, key.ownerId)) {
+                        return@withTransaction false
+                    }
+                    dao.updatePreview(account, key.photoId, path)
+                    users.checkSession(key.session)
+                    transactionMeasured?.invoke(System.nanoTime() - started)
+                    true
+                }
+                if (published) previews.delete(account, key.photoId, old)
+            }
+            return if (published) previews.find(account, key.photoId, path) else null
+        } finally {
+            if (!published) withContext(NonCancellable) { previews.delete(account, key.photoId, path) }
+        }
     }
 
     suspend fun saveFriends(session: CurrentUserStore.Session, friends: List<PublicProfile>) {
@@ -186,7 +248,7 @@ class MomentCacheStore @Inject constructor(
         }
     }
 
-    private suspend fun deleteOwnerPhotos(session: CurrentUserStore.Session, accountId: String, ownerId: String) {
+    private suspend fun MutableList<CachedMomentEntity>.deleteOwnerPhotos(session: CurrentUserStore.Session, accountId: String, ownerId: String) {
         if (blockedGeneration != session.generation) {
             blockedGeneration = session.generation
             blockedOwners.clear()
@@ -207,35 +269,50 @@ class MomentCacheStore @Inject constructor(
         writeForSession(session) { accountId -> trimCache(accountId) }
     }
 
-    private suspend fun trimCache(accountId: String) {
+    private suspend fun MutableList<CachedMomentEntity>.trimCache(accountId: String) {
         val cutoff = System.currentTimeMillis() - FRIEND_CACHE_MILLIS
         removePhotos(accountId, dao.getExpiredFriendPhotos(accountId, cutoff))
         removePhotos(accountId, dao.getExcessPhotos(accountId, MAX_CACHE_PHOTOS))
     }
 
-    private suspend fun removePhotos(accountId: String, ids: List<String>) {
+    private suspend fun MutableList<CachedMomentEntity>.removePhotos(accountId: String, ids: List<String>) {
         if (ids.isEmpty()) return
         for (batch in ids.chunked(500)) {
+            addAll(dao.getPhotos(accountId, batch))
             dao.deletePhotos(accountId, batch)
         }
-        previews.deletePhotos(accountId, ids)
+    }
+
+    internal suspend fun revokeSource(session: CurrentUserStore.Session, url: String) {
+        writeForSession(session) { accountId ->
+            val ids = dao.getPhotoIdsForSource(accountId, url)
+            for (id in ids) memory.remove(session, id)
+            removePhotos(accountId, ids)
+        }
     }
 
     suspend fun deletePhoto(session: CurrentUserStore.Session, photoId: String) {
         writeForSession(session) { accountId ->
-            dao.deletePhotos(accountId, listOf(photoId))
-            previews.deletePhotos(accountId, listOf(photoId))
+            removePhotos(accountId, listOf(photoId))
         }
     }
 
     private suspend fun writeForSession(
         session: CurrentUserStore.Session,
-        write: suspend (String) -> Unit,
+        write: suspend MutableList<CachedMomentEntity>.(String) -> Unit,
     ) {
+        val retired = mutableListOf<CachedMomentEntity>()
         database.withTransaction {
             users.checkSession(session)
-            write(checkNotNull(session.userId))
+            retired.write(checkNotNull(session.userId))
             users.checkSession(session)
+        }
+        if (retired.isNotEmpty()) withContext(NonCancellable + Dispatchers.IO) {
+            for (old in retired) {
+                saves.cancelWhere { it.session.generation == session.generation && it.matches(old) }
+                previews.invalidate(old.imageUrl)
+                previews.delete(old.accountId, old.photoId, old.previewRelativePath)
+            }
         }
     }
 

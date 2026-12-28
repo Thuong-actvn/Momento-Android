@@ -1,5 +1,7 @@
 package com.example.momento.core.crypto
 
+import java.io.BufferedOutputStream
+import java.io.OutputStream
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
@@ -19,6 +21,26 @@ class LocalFileCipher(private val key: () -> SecretKey) {
             init(Cipher.ENCRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, iv))
         }
         return MAGIC + iv + cipher.doFinal(plaintext)
+    }
+
+    /** The caller owns output. Finish authentication before AtomicFile commits the write. */
+    fun encryptTo(output: OutputStream, encode: (OutputStream) -> Unit) {
+        val iv = ByteArray(IV_BYTES).also(random::nextBytes)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, iv))
+        output.write(MAGIC)
+        output.write(iv)
+        val chunks = object : OutputStream() {
+            override fun write(value: Int) = write(byteArrayOf(value.toByte()), 0, 1)
+
+            override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                if (length > 0) cipher.update(bytes, offset, length)?.let(output::write)
+            }
+        }
+        val jpeg = BufferedOutputStream(chunks, 64 * 1024)
+        encode(jpeg)
+        jpeg.flush()
+        output.write(cipher.doFinal())
     }
 
     /** Returns null for data that is not in this format (for example an old plaintext file). */
